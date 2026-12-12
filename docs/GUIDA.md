@@ -8,7 +8,7 @@ di **LineageOS 18.1** (Android 11), e spiega come reinstallarlo o aggiornarlo in
 > **Lumia 930 (martini, RM-1045), build di prova.** Ogni passo qui sotto è stato eseguito su un RM-1045 vero
 > con Windows Phone 8.1, uno alla volta; la modalità Completa resta bloccata finché non gira per intero su un
 > 930. Scarica la [ROM](https://github.com/lumia-msm8974/android_device_nokia_martini/releases) con il suo
-> `SHA256SUMS` in `rom/`; la [TWRP](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/tag/twrp-martini-20261113)
+> `SHA256SUMS` in `rom/`; la [TWRP](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/tag/twrp-martini-20261212)
 > la scarica l'installer da solo. Scegli **Lumia 930** nella pagina di installazione (o `--device martini`), poi:
 >
 > 1. Sblocca il telefono con WPinternals e mettilo in mass storage (*Prima di cominciare*, qui sotto).
@@ -99,7 +99,7 @@ solo per tornare a Windows (scrittura di un FFU dalla modalità flash,
 |---|---|---|
 | L'installer: `bandit-installer-<versione>-windows.zip` (con il suo Python) oppure `bandit-installer-<versione>-linux.tar.gz` | [release dell'installer](https://github.com/lumia-msm8974/bandit-installer/releases) | una cartella con abbastanza spazio libero |
 | La ROM: `lineage-18.1-AAAAMMGG-UNOFFICIAL-bandit.zip` **e** `SHA256SUMS` | [release di android_device_nokia_bandit](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases) | la cartella `rom` dell'installer |
-| La TWRP: `twrp-3.7.0_9-1-bandit.img` (facoltativa: se manca la scarica l'installer) | [release `twrp-bandit-20261102`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261102) | la cartella `twrp` dell'installer |
+| La TWRP: `twrp-3.7.0_9-2-bandit.img` (facoltativa: se manca la scarica l'installer) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212) | la cartella `twrp` dell'installer |
 
 Su Windows estrai prima tutto lo zip dell'installer (tasto destro → *Estrai tutto*); non avviarlo
 dall'interno dello zip. Tieni **un solo** zip della ROM in `rom` (se ce ne sono di più l'installer
@@ -359,6 +359,7 @@ del provisioning, log) in un posto sicuro.
 | fastboot o adb non compaiono (Windows) | Controlla il driver USB di Google in Gestione dispositivi. |
 | La TWRP è sul telefono ma l'installer continua ad aspettare | Chiudi programmi MTP o finestre del file manager sul PC; scollega e ricollega il cavo. |
 | «La TWRP segnala che l'installazione della ROM non è riuscita» | Guarda `work/logs/rom-<data>/recovery.log`; riavvia l'installer. |
+| Dopo un riavvio col cavo collegato il telefono resta sulla **schermata della batteria** e Android non parte | Scollega il cavo e premi solo il tasto di accensione: parte normalmente. Succedeva a batteria quasi piena, con la TWRP degli installer precedenti alla 0.3.5 e con le ROM precedenti al 4/12/2026: aggiorna entrambi. |
 | Il telefono finisce in **Qualcomm 9008** | Tieni premuti accensione + volume giù per 10 s, poi volume su all'accensione (modalità flash) e chiedi aiuto con i log. |
 | **Due letture diverse** durante il backup | Cavo o porta instabili: cambiali e rifai il backup. |
 | **Partizioni ancora montate** (mass storage) | Chiudi le finestre di Esplora risorse/file manager che mostrano le unità del telefono. |

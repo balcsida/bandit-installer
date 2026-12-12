@@ -138,11 +138,11 @@ class FlowTest(unittest.TestCase):
                  fat_image(os.path.join(w, "dpp.img"), ROWS["DPP"][1] // 2, ["Nokia"],
                            [(os.path.join(w, "product.dat"), "Nokia/product.dat")]))
         # a TWRP pinned for another phone, and a ROM without OTA metadata
-        cls.martini_twrp = os.path.join(t, "twrp-3.7.0_9-0-martini.img")
+        cls.martini_twrp = os.path.join(t, "twrp-3.7.0_9-2-martini.img")
         with open(cls.martini_twrp, "wb") as f:
             f.write(boot_image("twrp-martini"))
         with open(os.path.join(cls.inst, android.CHECKSUMS), "a") as f:
-            f.write(f"{sha(readb(cls.martini_twrp))}  twrp-3.7.0_9-0-martini.img\n")
+            f.write(f"{sha(readb(cls.martini_twrp))}  twrp-3.7.0_9-2-martini.img\n")
         cls.nometa_rom = cls.make_rom("lineage-18.1-20261102-UNOFFICIAL-bandit.zip", None, folder="nometa")
 
     @classmethod
@@ -476,15 +476,82 @@ class FlowTest(unittest.TestCase):
 
 class ChecksumsTest(unittest.TestCase):
     def test_twrp_pinned(self):
-        self.assertEqual(android.twrp_hashes(REPO).get("c53687b54a394c553c5e8e6dacbc367d7ce91b4f536c59c5b8328dbe1ddabd2d"),
+        self.assertEqual(android.twrp_hashes(REPO).get("c3320b65bf2e5bb1821982b55fb1bad13f4474073023e7c4ddd9bcbddb42987a"),
                          devices.BANDIT.twrp_name)
 
     def test_twrp_per_device(self):
         self.assertEqual(set(android.twrp_hashes(REPO, devices.BANDIT).values()), {devices.BANDIT.twrp_name})
         self.assertEqual(set(android.twrp_hashes(REPO, devices.MARTINI).values()), {devices.MARTINI.twrp_name})
-        self.assertTrue(devices.MARTINI.twrp_file("twrp-3.7.0_9-0-martini.img"))
-        self.assertFalse(devices.MARTINI.twrp_file("twrp-3.7.0_9-1-bandit.img"))
+        self.assertTrue(devices.MARTINI.twrp_file("twrp-3.7.0_9-2-martini.img"))
+        self.assertFalse(devices.MARTINI.twrp_file("twrp-3.7.0_9-2-bandit.img"))
         self.assertFalse(devices.BANDIT.twrp_file("twrp-banditx.img"))
+
+
+class _Ui:
+    def __init__(self):
+        self.asked = 0
+
+    def step(self, *a): pass
+    def ok(self, *a): pass
+    def progress(self, *a): pass
+    def check_cancel(self): pass
+
+    def confirm(self, *a):
+        self.asked += 1
+        return True
+
+
+class _Ctx:
+    def __init__(self, root):
+        self.root, self.device, self.opts, self.ui, self.twrp = root, devices.BANDIT, {}, _Ui(), None
+
+    def give_back(self, path): pass
+
+
+class TwrpFolderTest(unittest.TestCase):
+    """Which image of the twrp folder the installer takes when no --twrp is given."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="bandit-twrp-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.new = boot_image("twrp-new")
+        with open(os.path.join(self.tmp, android.CHECKSUMS), "w") as f:
+            f.write(f"{sha(self.new)}  {devices.BANDIT.twrp_name}\n")
+        self.folder = os.path.join(self.tmp, "twrp")
+        os.mkdir(self.folder)
+        self.downloads = []
+        self.addCleanup(setattr, android, "_download", android._download)
+        android._download = self.download
+
+    def download(self, ctx, url, dest):
+        self.downloads.append(url)
+        with open(dest, "wb") as f:
+            f.write(self.new)
+
+    def put(self, name, data):
+        with open(os.path.join(self.folder, name), "wb") as f:
+            f.write(data)
+
+    def test_older_image_left_in_folder(self):
+        # the image of an earlier installer is not pinned any more: skipped, the current one is downloaded
+        self.put("twrp-3.7.0_9-1-bandit.img", boot_image("twrp-old"))
+        ctx = _Ctx(self.tmp)
+        path = android.resolve_twrp(ctx)
+        self.assertEqual(os.path.basename(path), devices.BANDIT.twrp_name)
+        self.assertEqual(self.downloads, [devices.BANDIT.twrp_url])
+        self.assertEqual(ctx.ui.asked, 1)
+
+    def test_pinned_image_under_another_name(self):
+        self.put("twrp-copy-bandit.img", self.new)
+        path = android.resolve_twrp(_Ctx(self.tmp))
+        self.assertEqual(os.path.basename(path), "twrp-copy-bandit.img")
+        self.assertEqual(self.downloads, [])
+
+    def test_wrong_file_with_the_expected_name(self):
+        self.put(devices.BANDIT.twrp_name, boot_image("twrp-old"))
+        with self.assertRaises(android.Abort):
+            android.resolve_twrp(_Ctx(self.tmp))
+        self.assertEqual(self.downloads, [])
 
 
 class DevicesTest(unittest.TestCase):

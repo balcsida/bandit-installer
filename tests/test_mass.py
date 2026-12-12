@@ -298,7 +298,7 @@ class MassStorageTest(unittest.TestCase):
         rc, out = self.run_installer("phase2-martini", "phase2", "martini", device="martini")
         self.assertEqual(rc, 1, out)
         self.assertIn("Download TWRP?", out)
-        self.assertIn("releases/download/twrp-martini-20261113/twrp-3.7.0_9-0-martini.img", out)
+        self.assertIn("releases/download/twrp-martini-20261212/twrp-3.7.0_9-2-martini.img", out)
 
     # ------------------------------------------------------------------ boot chain
     def test_chain_refuses_fake_bcd(self):

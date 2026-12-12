@@ -129,7 +129,7 @@ boot manager and the same Spec B partition set: BCD entry, phase 2 table, provis
 |---|---|---|
 | The installer | anywhere with a few GB free | [releases](https://github.com/lumia-msm8974/bandit-installer/releases): `bandit-installer-<version>-windows.zip` (with its own Python) or `-linux.tar.gz` |
 | ROM: `lineage-18.1-YYYYMMDD-UNOFFICIAL-<codename>.zip` **and** `SHA256SUMS` | `rom/` in the installer folder | Lumia 1520: [android_device_nokia_bandit releases](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases); Lumia 930: [android_device_nokia_martini releases](https://github.com/lumia-msm8974/android_device_nokia_martini/releases) |
-| TWRP: `twrp-3.7.0_9-1-bandit.img` (1520), `twrp-3.7.0_9-0-martini.img` (930) | `twrp/` in the installer folder (downloaded by the installer if missing) | [release `twrp-bandit-20261102`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261102); Lumia 930: [release `twrp-martini-20261113`](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/tag/twrp-martini-20261113) |
+| TWRP: `twrp-3.7.0_9-2-bandit.img` (1520), `twrp-3.7.0_9-2-martini.img` (930) | `twrp/` in the installer folder (downloaded by the installer if missing) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212); Lumia 930: [release `twrp-martini-20261212`](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/tag/twrp-martini-20261212) |
 | Platform Tools (`adb`, `fastboot`) | `tools/` (downloaded by the installer if missing or too old) | Google |
 
 The ROM zip is checked against `SHA256SUMS` next to it (or `--rom-sha256`); the TWRP image against

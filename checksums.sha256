@@ -2,11 +2,11 @@
 # The installer refuses a TWRP image that is not listed here.
 # Add a line when a new TWRP build is released.
 #
-# TWRP 3.7.0_9-1 for bandit, release twrp-bandit-20261102 of
+# TWRP 3.7.0_9-2 for bandit (Lumia 1520), release twrp-bandit-20261212 of
 # https://github.com/lumia-msm8974/android_device_nokia_bandit/releases
-c53687b54a394c553c5e8e6dacbc367d7ce91b4f536c59c5b8328dbe1ddabd2d  twrp-3.7.0_9-1-bandit.img
+# Kernel lineage-18.1-bandit 6090d2ad: it no longer overwrites the battery state of the UEFI.
+c3320b65bf2e5bb1821982b55fb1bad13f4474073023e7c4ddd9bcbddb42987a  twrp-3.7.0_9-2-bandit.img
 #
-# TWRP 3.7.0_9-0 for martini (Lumia 930), android_device_nokia_martini branch twrp-9.0 ad8b259,
-# kernel lineage-18.1-martini ac5369ab with the simple-framebuffer device tree. Used on an RM-1045 for every
-# install step; release twrp-martini-20261113 of android_device_nokia_martini.
-624466d25fa54eca5a4f234bd9dd9b6ef15052b88aadc5ce50e3c40d1efe51b0  twrp-3.7.0_9-0-martini.img
+# TWRP 3.7.0_9-2 for martini (Lumia 930), release twrp-martini-20261212 of android_device_nokia_martini,
+# kernel lineage-18.1-martini b451950a with the simple-framebuffer device tree.
+16f867fe54c7422c0c9265793e24bafcdff8f669dac13950ffff0e7a05529d74  twrp-3.7.0_9-2-martini.img

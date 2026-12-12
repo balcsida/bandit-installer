@@ -129,9 +129,13 @@ def resolve_twrp(ctx):
         if not os.path.isfile(path):
             raise Abort(L(f"TWRP non trovata: {path}", f"TWRP not found: {path}"))
     else:
-        cands = [os.path.join(folder, dev.twrp_name)] + sorted(
-            c for c in glob.glob(os.path.join(folder, "twrp*.img")) if dev.twrp_file(os.path.basename(c)))
-        path = next((c for c in cands if os.path.isfile(c)), None)
+        # The file with the expected name, or another image for this phone that is pinned. An older TWRP left
+        # in the folder is not pinned any more: it is skipped and the current one is downloaded.
+        path = os.path.join(folder, dev.twrp_name)
+        if not os.path.isfile(path):
+            others = sorted(c for c in glob.glob(os.path.join(folder, "twrp*.img"))
+                            if dev.twrp_file(os.path.basename(c)))
+            path = next((c for c in others if sha256_progress(ctx, c, "TWRP SHA-256") in known), None)
         if not path and not dev.twrp_url:
             raise Abort(L(f"Metti {dev.twrp_name} nella cartella {folder}: per il {dev.title} non c'è ancora una release "
                           "da cui scaricarla (l'immagine è nel kit del progetto).",
