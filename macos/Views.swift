@@ -460,8 +460,7 @@ struct AskCard: View {
             HStack(spacing: 8) {
                 Spacer()
                 ForEach(ordered) { button in
-                    Button(button.text) { tell(["e": "dialog_button", "id": button.id]) }
-                        .keyboardShortcut(shortcut(button))
+                    choice(button)
                         .disabled(!(model.buttonsEnabled[button.id] ?? true))
                 }
             }
@@ -479,13 +478,17 @@ struct AskCard: View {
         asking.buttons.filter { !$0.isDefault } + asking.buttons.filter { $0.isDefault }
     }
 
-    private func shortcut(_ button: AskButton) -> KeyboardShortcut? {
+    /// Return presses the default button and Escape the one that cancels. (A shortcut that may
+    /// be absent needs macOS 12.3, so the three cases are written out.)
+    @ViewBuilder
+    private func choice(_ button: AskButton) -> some View {
+        let plain = Button(button.text) { tell(["e": "dialog_button", "id": button.id]) }
         if button.isDefault {
-            return .defaultAction
+            plain.keyboardShortcut(.defaultAction)
+        } else if button.isCancel {
+            plain.keyboardShortcut(.cancelAction)
+        } else {
+            plain
         }
-        if button.isCancel {
-            return .cancelAction
-        }
-        return nil
     }
 }
