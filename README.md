@@ -1,8 +1,8 @@
 # Lumia MSM8974 Android installer (bandit, martini)
 
 An installer for the unofficial **LineageOS 18.1 (Android 11)** ports to the Nokia Lumias built on the
-Qualcomm MSM8974, for **Windows and Linux**: one program, written in Rust, with a native window (Win32
-controls on Windows, GTK 4 on Linux) and a terminal mode (`--text`). The interface is in English, with
+Qualcomm MSM8974, for **Windows, Linux and macOS**: one program, written in Rust, with a native window
+(Win32 controls on Windows, GTK 4 on Linux and, where it is installed, on macOS) and a terminal mode (`--text`). The interface is in English, with
 Italian available in the settings or with `--lang it`.
 
 | Phone | Codename | Models | State |
@@ -24,7 +24,7 @@ UEFI Nokia → bootmgr → BCD entry "Android (lk1st)" → BootShim → lk1st �
 The installer sets up that chain, replaces Windows with the Android partitions and installs the ROM
 from TWRP, which it only starts in RAM. **Unofficial and experimental**: you do this at your own risk.
 
-**Download** the package for Windows or Linux from the
+**Download** the package for Windows, Linux or macOS from the
 [releases page](https://github.com/lumia-msm8974/bandit-installer/releases) and follow the
 **[user guide](docs/GUIDE.md)** ([guida in italiano](docs/GUIDA.md)).
 
@@ -45,16 +45,16 @@ this installer** and it **runs only on Windows**. The Full install needs it twic
 touches the phone:
 
 1. **Unlock the bootloader** with WPinternals, on a Windows PC. This is always done first, on Windows,
-   even if you then run the installer on Linux.
+   even if you then run the installer on Linux or macOS.
 2. **Switch to mass storage mode** with WPinternals (*Switch to Mass Storage Mode*). Mass storage is
    entered only from WPinternals, so only from Windows.
 
-On **Linux**: unlock and switch to mass storage on the Windows PC, then move the USB cable to the Linux
-PC and start the installer there. The phone stays in mass storage until it restarts. If it restarts
+On **Linux** or **macOS**: unlock and switch to mass storage on the Windows PC, then move the USB cable to
+the other computer and start the installer there. The phone stays in mass storage until it restarts. If it restarts
 before the boot chain step is done (for example the backup stopped and you restarted the phone), switch
 it to mass storage again from WPinternals on Windows and move the cable back.
 
-After the boot chain is installed the installer works only with fastboot and adb (on Windows or Linux):
+After the boot chain is installed the installer works only with fastboot and adb (on Windows, Linux or macOS):
 Clean and Update never need WPinternals. WPinternals is needed again only to go back to Windows
 (flashing an FFU from flash mode).
 
@@ -127,7 +127,7 @@ boot manager and the same Spec B partition set: BCD entry, phase 2 table, provis
 
 | File | Where | Where from |
 |---|---|---|
-| The installer | anywhere with a few GB free | [releases](https://github.com/lumia-msm8974/bandit-installer/releases): `bandit-installer-<version>-windows.zip` or `-linux.tar.gz` |
+| The installer | anywhere with a few GB free | [releases](https://github.com/lumia-msm8974/bandit-installer/releases): `bandit-installer-<version>-windows.zip`, `-linux.tar.gz` or `-macos.tar.gz` |
 | ROM: `lineage-18.1-YYYYMMDD-UNOFFICIAL-<codename>.zip` **and** `SHA256SUMS` | `rom/` in the installer folder | Lumia 1520: [android_device_nokia_bandit releases](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases); Lumia 930: [android_device_nokia_martini releases](https://github.com/lumia-msm8974/android_device_nokia_martini/releases) |
 | TWRP: `twrp-3.7.0_9-2-bandit.img` (1520), `twrp-3.7.0_9-2-martini.img` (930) | `twrp/` in the installer folder (downloaded by the installer if missing) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212); Lumia 930: [release `twrp-martini-20261212`](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/tag/twrp-martini-20261212) |
 | Platform Tools (`adb`, `fastboot`) | `tools/` (downloaded by the installer if missing or too old) | Google |
@@ -140,7 +140,7 @@ the phone in its OTA metadata; it contains the phone's firmware.
 
 - For **Full**: the phone **unlocked with [WPinternals](https://github.com/ReneLergner/WPinternals)**
   (needs a Windows PC), which also switches it to mass storage mode. After unlocking you may move the
-  cable to a Linux PC: the phone stays in mass storage mode until it restarts.
+  cable to a Linux PC or a Mac: the phone stays in mass storage mode until it restarts.
 - Battery above 50%, a good USB cable, no USB hub.
 - Nothing to install for the installer itself: it is one program, with the kit in `payload/` next to it.
 - **Android Platform Tools** (`fastboot`, `adb`): the installer can download Google's copy into `tools/`. An adb older than 1.0.39 (for example a 2015 `C:\adb`) does not work with TWRP, so the installer replaces it with its own copy.
@@ -154,11 +154,16 @@ the phone in its OTA metadata; it contains the phone's firmware.
 - For the window on Linux: GTK 4 (`libgtk-4-1` on Debian and Ubuntu, `gtk4` on Arch and Fedora), which
   is loaded when the installer starts. Without it, or without a display, the installer works in the
   terminal as with `--text`.
+- macOS 11 or later, Apple silicon or Intel: nothing to install. The disks are read with `diskutil`, the
+  firmware step reads NTFS with what macOS has, and no driver is needed for fastboot and adb. The window
+  needs GTK 4 (`brew install gtk4`); without it the installer works in the terminal. The program is not
+  signed by a registered Apple developer: unpack the package in a terminal (`tar -xzf`), which leaves no
+  download mark on it, or take the mark off with the command the launcher prints.
 
 ## Usage
 
 ```bash
-./installer.sh            # Linux (asks for sudo)
+./installer.sh            # Linux and macOS (asks for sudo)
 ```
 
 ```bat
@@ -264,7 +269,7 @@ The single steps are also available on their own, for development and recovery:
 | **Boot in RAM** | fastboot | no: `fastboot boot` of the K1 test kernel or of a `boot.img` from a build |
 | **Previous boot log** | fastboot | no: ram console (ramoops) and lk1st log after a hang |
 | **Write partition** | fastboot | yes: `fastboot flash` of Android partitions only (`boot`, `recovery`, `system`…) |
-| **Restore EFIESP** | mass storage | yes: back to a backup, by files (Windows and Linux) or whole image (Linux) |
+| **Restore EFIESP** | mass storage | yes: back to a backup, by files (every system) or whole image (Linux and macOS) |
 | **Diagnostics** | any | no |
 
 ## Status
@@ -289,6 +294,7 @@ phone.**
 | BCD writer (built in, `regfw.rs`) | a port of the pure Python writer of 0.3.x, which wrote the same keys and values as hivex on a real 1520 BCD for every plan; the port writes the same bytes as the Python one on the test hives; **not yet used on a phone** |
 | Windows disk/USB detection | run by testers on Windows with the Python installer; the port's Windows mass storage path has only been compiled and read, not run on a phone |
 | Windows and Linux windows | every page, every kind of question, Stop and both languages tried on Windows 10 and on Linux (GTK 4.14) with the simulated phone |
+| macOS | new: built for Apple silicon and Intel and tested by the CI workflow on a Mac runner, where a disk image attached as a disk stands for the phone (`tests/macos.rs`); **not yet run with a phone**, and the GTK window has not been tried on a Mac |
 
 ## Tests
 
@@ -296,8 +302,10 @@ phone.**
 cargo test
 ```
 
-Nothing talks to a real device. On Linux the tests use `sfdisk`, `parted`, `mkfs.fat` and mtools; a
-test whose tools are missing (as on Windows) passes without doing anything.
+Nothing talks to a real device. On Linux the tests use `sfdisk`, `parted`, `mkfs.fat` and mtools (on
+macOS mtools, from Homebrew); a test whose tools are missing (as on Windows) passes without doing
+anything. Every push runs them on Linux, Windows and macOS (`.github/workflows/`), and builds the three
+packages.
 
 - the unit tests in `src/` cover the parsers and writers (GPT, FAT, registry hive, BCD, boot images),
   the texts and the model of the window;
@@ -328,6 +336,8 @@ The same `--test` mode rehearses the mass storage steps on a copy of a real phon
 Cargo.toml, build.rs, bandit-installer.manifest   the crate; the Windows manifest (controls, DPI)
 installer.sh, installer.bat   launchers: run the program, or build it first in a source checkout
 scripts/build-release.sh      the release package for the system it runs on
+.github/workflows/            ci.yml: tests and packages on every push; release.yml: a draft release for a
+                              version tag; build.yml: what both run, on Linux, Windows and macOS
 checksums.sha256   pinned TWRP image(s)
 rom/, twrp/        where the ROM zip (+ SHA256SUMS) and the TWRP image go
 src/
@@ -336,7 +346,7 @@ src/
   core.rs      what every part shares: errors, the front end contract, progress, the kit
   i18n.rs      English and Italian
   devices.rs   the phones: models, ROM/TWRP names, payload folder, modes ready
-  gui/         the window: mod.rs (what it shows and does), win32.rs (Windows), gtk.rs (Linux)
+  gui/         the window: mod.rs (what it shows and does), win32.rs (Windows), gtk.rs (Linux, macOS)
   steps.rs     the tasks and the three modes
   android.rs   ROM and TWRP checks, lk1st fastboot, TWRP over adb, wipe, sideload
   phase2.rs    Android partitions: provisioning backup, GPT, format, provisioning
@@ -348,14 +358,21 @@ src/
   gpt.rs       GPT parser (the phone's partitions are always read from its GPT)
   images.rs    BootShim ELF checks, boot image header, PIL firmware split
   phone.rs     phone mode from USB ids, fastboot and adb
-  sysdeps/     Linux and Windows specifics, and the disk image of the tests
+  sysdeps/     Linux, macOS and Windows specifics, and the disk image of the tests
   testkit.rs   made-up phones for the tests
 payload/       BootShim (shared); bandit/ and martini/: lk1st builds, test kernels; pinned hashes
-tests/         layout, flow and mass storage tests, the fake adb/fastboot, Docker runner
+tests/         layout, flow and mass storage tests, the macOS back end on a disk image, the fake
+               adb/fastboot, Docker runner
 ```
 
 Build from source with `cargo build --release` (Rust 1.87 or newer); `installer.sh` and
 `installer.bat` do it when the program is not there yet.
+
+A release: set `version` in `Cargo.toml`, commit, then push the tag `v<version>`. The release workflow
+runs the tests on the three systems, builds the three packages with `scripts/build-release.sh` and
+leaves a **draft** release with them, `SHA256SUMS` and the standard text
+(`.github/release-notes.md`): add what changed and what was tried on a phone, then publish it. A tag
+with a hyphen (`v0.3.6-test1`) makes a pre-release.
 
 ## Credits
 
@@ -397,15 +414,15 @@ Build from source with `cargo build --release` (Rust 1.87 or newer); `installer.
 Installer per LineageOS 18.1 (Android 11) sui Lumia MSM8974: Lumia 1520 (`bandit`) e
 Lumia 930 (`martini`, RM-1045: build di prova; ogni passo è stato eseguito su un RM-1045, la modalità Completa resta bloccata).
 Il telefono si sceglie nella pagina di installazione o con `--device`; l'installer legge comunque il
-modello dal telefono (DPP) e si ferma se non corrisponde. Per Windows e Linux: un solo programma, con
-una finestra nativa (controlli Win32 su Windows, GTK 4 su Linux; interfaccia in inglese, italiano
+modello dal telefono (DPP) e si ferma se non corrisponde. Per Windows, Linux e macOS: un solo programma, con
+una finestra nativa (controlli Win32 su Windows, GTK 4 su Linux e, dove è installato, su macOS; interfaccia in inglese, italiano
 dalle impostazioni o con `--lang it`; `--text` per il terminale). Tre modalità: **Completa** (da Windows sbloccato con WPinternals: backup,
 catena BootShim → lk1st, partizioni Android con **Windows cancellato**, ROM), **Pulita** (partizioni
 Android già presenti: dati cancellati, ROM) e **Aggiornamento** (questa ROM già installata: dati
 conservati). La TWRP viene solo avviata in RAM. Metti lo zip della ROM e il suo `SHA256SUMS` in `rom/`;
 la TWRP in `twrp/` (o la scarica l'installer). Pacchetti nella
 [pagina delle release](https://github.com/lumia-msm8974/bandit-installer/releases), istruzioni complete
-nella **[guida in italiano](docs/GUIDA.md)**. Avvio: `./installer.sh` su Linux, `bandit-installer.exe`
+nella **[guida in italiano](docs/GUIDA.md)**. Avvio: `./installer.sh` su Linux e macOS, `bandit-installer.exe`
 (o `installer.bat`) su Windows. Il volume su all'accensione resta sempre la modalità flash per il recupero.
 
 ### Prima di cominciare: sbloccare il bootloader (solo Windows)
@@ -415,8 +432,8 @@ nella **[guida in italiano](docs/GUIDA.md)**. Avvio: `./installer.sh` su Linux, 
 questo installer** e **funziona solo su Windows**. Per la Completa serve due volte, prima che
 l'installer tocchi il telefono: per **sbloccare il bootloader** e per passare in **mass storage**
 (*Switch to Mass Storage Mode*), che si attiva solo da WPinternals, quindi solo da Windows. Lo sblocco si
-fa sempre prima su un PC Windows, anche se poi usi l'installer su Linux: sblocca e passa in mass storage
-su Windows, poi sposta il cavo USB sul PC Linux; il telefono resta in mass storage fino al riavvio. Se
+fa sempre prima su un PC Windows, anche se poi usi l'installer su Linux o macOS: sblocca e passa in mass storage
+su Windows, poi sposta il cavo USB sull'altro computer; il telefono resta in mass storage fino al riavvio. Se
 si riavvia prima della catena di avvio, rimettilo in mass storage da WPinternals su Windows. Dopo la
 catena di avvio l'installer usa solo fastboot e adb: Pulita e Aggiornamento non hanno bisogno di
 WPinternals.

@@ -1,0 +1,20 @@
+# Every push to a branch and every pull request: the tests on Linux, Windows and macOS, and
+# the three packages, kept for 14 days with the run (Summary → Artifacts).
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# a newer push to the same branch or pull request replaces the run in progress
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml

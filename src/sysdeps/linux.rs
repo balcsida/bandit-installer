@@ -1,12 +1,10 @@
 //! Linux: block devices, lsblk/sysfs, mount, sudo.
 
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::{fail, run, which, Disk, Folder, Mounted, SysError, System, UsbDevice};
+use super::{fail, run, unix, which, Disk, Folder, Mounted, SysError, System, UsbDevice};
 use crate::gpt::Partition;
 use crate::util;
 
@@ -128,47 +126,16 @@ impl System for LinuxSystem {
     }
 
     fn is_admin(&self) -> bool {
-        // SAFETY: geteuid() has no arguments and cannot fail.
-        unsafe { libc::geteuid() == 0 }
+        unix::is_root()
     }
 
     /// Re-runs the installer with sudo (replaces this process).
     fn elevate(&self, args: &[String], _window: bool) -> SysError {
-        let Some(sudo) = which("sudo") else { return SysError("sudo not found: run the installer as root".into()) };
-        let exe = match std::env::current_exe() {
-            Ok(exe) => exe,
-            Err(e) => return SysError(format!("sudo: {e}")),
-        };
-        let mut c = std::process::Command::new(sudo);
-        c.arg("env");
-        for key in KEEP {
-            if let Ok(value) = std::env::var(key) {
-                c.arg(format!("{key}={value}"));
-            }
-        }
-        let e = c.arg(exe).args(args).exec();
-        SysError(format!("sudo: {e}"))
+        unix::sudo(args, &KEEP)
     }
 
     fn give_back(&self, path: &Path) {
-        let id = |key: &str| std::env::var(key).ok().and_then(|v| v.parse::<u32>().ok());
-        let Some(uid) = id("SUDO_UID") else { return };
-        if !self.is_admin() || !path.exists() {
-            return;
-        }
-        let gid = id("SUDO_GID").unwrap_or(uid);
-        fn walk(path: &Path, uid: u32, gid: u32) {
-            if let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) {
-                // SAFETY: the path is a NUL-terminated string; lchown() does not follow links.
-                unsafe { libc::lchown(c.as_ptr(), uid, gid) };
-            }
-            if path.is_dir() && !path.is_symlink() {
-                for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
-                    walk(&entry.path(), uid, gid);
-                }
-            }
-        }
-        walk(path, uid, gid);
+        unix::give_back(path)
     }
 
     fn list_disks(&self) -> Result<Vec<Disk>, SysError> {

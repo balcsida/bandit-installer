@@ -32,7 +32,7 @@ this installer** and it **runs only on Windows** (Windows 10 or 11). You need it
 install, and before the installer touches the phone:
 
 1. **Unlock the bootloader** with WPinternals on a Windows PC. This is always the first step, done on
-   Windows, even if you will run the installer on Linux. Without the unlock BootShim cannot start and
+   Windows, even if you will run the installer on Linux or macOS. Without the unlock BootShim cannot start and
    the installer stops ("IS_UNLOCKED missing").
 2. **Switch to mass storage mode** with WPinternals (*Switch to Mass Storage Mode*). Mass storage is
    entered only from WPinternals, so only from Windows. The phone shows a USB symbol and its partitions
@@ -42,10 +42,11 @@ install, and before the installer touches the phone:
 |---|---|
 | Windows | WPinternals: unlock, then mass storage; then start the installer on the same PC. |
 | Linux | On the Windows PC, WPinternals: unlock, then mass storage. Move the USB cable to the Linux PC (the phone stays in mass storage until it restarts) and start the installer there. |
+| macOS | As on Linux: unlock and mass storage with WPinternals on the Windows PC, then move the USB cable to the Mac and start the installer there. |
 
 If the phone restarts before the boot chain step is done (for example you stopped during the backup
 and restarted it), it leaves mass storage: switch it again from WPinternals on Windows and move the
-cable back. From the lk1st check onwards the installer only uses fastboot and adb, on Windows or Linux.
+cable back. From the lk1st check onwards the installer only uses fastboot and adb, on Windows, Linux or macOS.
 **Clean** and **Update** never need WPinternals. WPinternals is needed again only to go back to Windows
 (flashing an FFU from flash mode, [section 13](#13-going-back-to-windows)).
 
@@ -79,8 +80,8 @@ cable back. From the lk1st check onwards the installer only uses fastboot and ad
 
 - A **Nokia Lumia 1520** (RM-937, RM-938, RM-939 or RM-940).
 - For **Full**: a **Windows 10/11 PC** for the unlock with
-  [WPinternals](https://github.com/ReneLergner/WPinternals). The installer itself runs on that PC or
-  on a **Linux** PC.
+  [WPinternals](https://github.com/ReneLergner/WPinternals). The installer itself runs on that PC, on
+  a **Linux** PC or on a **Mac** (macOS 11 or later, Apple silicon or Intel).
 - A good USB cable, plugged directly into the PC (no hub). A bad one shows up as "two different
   reads" or as the phone disappearing from adb.
 - The phone charged **above 50%**: in TWRP the PC's USB port charges it slowly.
@@ -93,7 +94,7 @@ cable back. From the lk1st check onwards the installer only uses fastboot and ad
 
 | What | From | Put it in |
 |---|---|---|
-| The installer: `bandit-installer-<version>-windows.zip` or `bandit-installer-<version>-linux.tar.gz` | [installer releases](https://github.com/lumia-msm8974/bandit-installer/releases) | a folder with enough free space |
+| The installer: `bandit-installer-<version>-windows.zip`, `bandit-installer-<version>-linux.tar.gz` or `bandit-installer-<version>-macos.tar.gz` | [installer releases](https://github.com/lumia-msm8974/bandit-installer/releases) | a folder with enough free space |
 | The ROM: `lineage-18.1-YYYYMMDD-UNOFFICIAL-bandit.zip` **and** `SHA256SUMS` | [android_device_nokia_bandit releases](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases) | the `rom` folder of the installer |
 | TWRP: `twrp-3.7.0_9-2-bandit.img` (optional: the installer downloads it when missing) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212) | the `twrp` folder of the installer |
 
@@ -134,12 +135,44 @@ sudo dnf install util-linux ntfs-3g android-tools gtk4        # Fedora
 Without GTK 4, or without a desktop (over SSH), the installer works in the terminal, as with
 `--text`. If `adb`/`fastboot` are missing the installer can download Google's copy.
 
+### macOS
+
+Nothing needs to be installed: the installer uses what macOS has (`diskutil`, the NTFS reader for the
+firmware step) and fastboot and adb need no driver. If `adb`/`fastboot` are missing the installer can
+download Google's copy. macOS 11 or later, on Apple silicon or Intel.
+
+- **Unpack the package in Terminal**, not with a double click:
+
+  ```bash
+  cd ~/Downloads
+  tar -xzf bandit-installer-<version>-macos.tar.gz
+  cd bandit-installer-<version>
+  ```
+
+  The program is not signed by a registered Apple developer. macOS marks what a browser downloads, and
+  what the Finder unpacks from it, and does not start an unsigned program that carries the mark. `tar`
+  leaves no mark. If the folder was unpacked by the Finder or by Safari, the launcher stops and prints
+  the command that takes the mark off (`xattr -dr com.apple.quarantine <folder>`): run it only if you
+  trust the package (check it against `SHA256SUMS` of the release).
+- **The window** needs GTK 4, which macOS does not have: `brew install gtk4`
+  ([Homebrew](https://brew.sh)). Without it the installer works in the terminal, as with `--text`, and
+  does the same things.
+- **When the phone is in mass storage** macOS shows its Windows volumes (MainOS, Data, EFIESP…) in the
+  Finder, and may say that a disk is *not readable*: choose **Ignore**, never *Initialize*. Do not
+  open, change or eject those volumes yourself while the installer works.
+- The first time, macOS may ask whether Terminal may access files on a removable volume: allow it, or
+  the firmware step cannot read the phone.
+
+The macOS version is new: it is built and tested automatically on a Mac, with a disk image in place
+of the phone, but **nobody has run it with a real phone yet**. Keep the full backup.
+
 ## 5. Start the installer
 
 | System | How |
 |---|---|
 | Windows | double-click `bandit-installer.exe` (or `installer.bat`) and accept the administrator prompt |
 | Linux | `./installer.sh` in a terminal; it asks for your password through `sudo` |
+| macOS | `./installer.sh` in Terminal, from the unpacked folder; it asks for your password through `sudo` |
 
 Administrator (root) rights are needed to read and write the phone's disk in mass storage mode (Full).
 Clean and Update only use adb and fastboot: `--no-elevate` is enough for them.
@@ -174,8 +207,8 @@ mode starts from a phone that is already unlocked (see
 1. Follow the WPinternals instructions to **unlock the bootloader**.
 2. In WPinternals choose **Switch to Mass Storage Mode**. The phone shows a USB symbol and its
    partitions appear on the PC.
-3. Installer on Linux: now move the USB cable to the Linux PC. The phone stays in mass storage mode
-   until it restarts.
+3. Installer on Linux or macOS: now move the USB cable to that computer. The phone stays in mass
+   storage mode until it restarts.
 
 The installer never runs WPinternals. The Full mode checks the unlock (the `IS_UNLOCKED` partition
 WPinternals adds) before anything else and stops at once, without writing, if it is missing.
@@ -348,6 +381,8 @@ safe place.
 | "More than one device" | Disconnect other phones (also adb over Wi-Fi), or use `--serial <serial>`. |
 | fastboot or adb does not appear (Windows) | The driver is missing: in Device Manager the phone shows as *Android* with a yellow mark. Install *Google, Inc. - Android Bootloader Interface* from the optional driver updates of Windows Update (see "Prepare the PC"). |
 | "TWRP is in ADB Sideload mode" | ADB Sideload was started on the phone's screen. Press *Cancel* on the phone: the installer starts the sideload itself. Do not touch TWRP's screen while the installer works. |
+| macOS: "The disk you attached was not readable by this computer" | It is one of the phone's partitions. Choose *Ignore*, never *Initialize*. |
+| macOS: "bandit-installer" cannot be opened, the developer cannot be verified | The folder still has the download mark of macOS: see [Prepare the PC](#4-prepare-the-pc), macOS. |
 | TWRP shows on the phone but the installer keeps waiting | Close any MTP or file manager window on the PC; unplug and plug the cable. |
 | "TWRP reports that the ROM installation failed" | Look at `work/logs/rom-<date>/recovery.log`; run the installer again. |
 | After a restart with the cable connected the phone stays on the **battery screen** and Android does not start | Unplug the cable and press only the power key: it starts normally. It happened with a nearly full battery, with the TWRP of installers before 0.3.5 and ROM builds before 2026-12-04: update both. |

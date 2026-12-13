@@ -3,7 +3,7 @@ name = "bandit-installer"
 version = "0.3.5"
 edition = "2021"
 rust-version = "1.87"
-description = "Android installer for the MSM8974 Nokia Lumias: 1520 (bandit) and 930 (martini). Windows and Linux."
+description = "Android installer for the MSM8974 Nokia Lumias: 1520 (bandit) and 930 (martini). Windows, Linux and macOS."
 repository = "https://github.com/lumia-msm8974/bandit-installer"
 publish = false
 default-run = "bandit-installer"
@@ -32,8 +32,8 @@ ureq = "3"
 zip = { version = "7", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 zstd = { version = "0.14", features = ["zstdmt"] }
 
-# The window on Linux is GTK 4, loaded when the program starts it (dlopen): building needs
-# no GTK files, and a computer without GTK 4 still gets the terminal interface.
+# The window on Linux and macOS is GTK 4, loaded when the program starts it (dlopen): building
+# needs no GTK files, and a computer without GTK 4 still gets the terminal interface.
 [build-dependencies]
 embed-manifest = "1.5"
 

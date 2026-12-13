@@ -1,7 +1,7 @@
 //! The app window: what it shows and does, the same on every system.
 //!
-//! The window itself is native: Win32 controls on Windows (win32.rs), GTK 4 on Linux
-//! (gtk.rs). Both only know how to show a list of [`Item`]s (text, buttons, fields), a log
+//! The window itself is native: Win32 controls on Windows (win32.rs), GTK 4 on Linux and,
+//! where it is installed, on macOS (gtk.rs). Both only know how to show a list of [`Item`]s (text, buttons, fields), a log
 //! and a dialog; this module decides what goes in them and what a click does.
 //!
 //! Two threads: the window's, where [`Front`] lives, and the one of the running task. A
@@ -871,10 +871,10 @@ impl Front {
             0,
             L!(
                 "Sblocca il bootloader con WPinternals su un PC Windows, poi scegli «Switch to Mass Storage Mode». L'installer parte da lì, \
-                 su Windows o Linux: non usa mai WPinternals e si ferma subito se il telefono non è sbloccato. Pulita e Aggiornamento non \
+                 su Windows, Linux o macOS: non usa mai WPinternals e si ferma subito se il telefono non è sbloccato. Pulita e Aggiornamento non \
                  ne hanno bisogno.",
                 "Unlock the bootloader with WPinternals on a Windows PC, then choose \"Switch to Mass Storage Mode\". The installer starts \
-                 from there, on Windows or Linux: it never runs WPinternals and stops at once if the phone is not unlocked. Clean and \
+                 from there, on Windows, Linux or macOS: it never runs WPinternals and stops at once if the phone is not unlocked. Clean and \
                  Update do not need it."
             )
             .into(),

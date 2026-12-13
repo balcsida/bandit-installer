@@ -508,8 +508,8 @@ pub fn need_admin(ctx: &Ctx) -> Result<()> {
         abort!(
             "{}",
             L!(
-                "Serve l'esecuzione come amministratore (root su Linux). Riavvia l'installer senza --no-elevate.",
-                "Administrator (root on Linux) rights are needed. Start the installer without --no-elevate."
+                "Serve l'esecuzione come amministratore (root su Linux e macOS). Riavvia l'installer senza --no-elevate.",
+                "Administrator (root on Linux and macOS) rights are needed. Start the installer without --no-elevate."
             )
         );
     }
@@ -526,13 +526,13 @@ pub fn need_admin(ctx: &Ctx) -> Result<()> {
 const MASS_HELP_IT: [&str; 4] = [
     "Collega il telefono già preparato: sbloccato e in mass storage (simbolo USB sullo schermo).",
     "La preparazione si fa prima, con WPinternals su un PC Windows (guida, «Preparazione»);",
-    "poi puoi spostare il cavo su qualsiasi PC, anche Linux: il telefono resta in mass storage",
+    "poi puoi spostare il cavo su qualsiasi computer, anche Linux o un Mac: il telefono resta in mass storage",
     "fino al riavvio.",
 ];
 const MASS_HELP_EN: [&str; 4] = [
     "Connect the prepared phone: unlocked and in mass storage mode (USB symbol on the screen).",
     "The preparation is done first, with WPinternals on a Windows PC (guide, \"Preparation\");",
-    "then you may move the cable to any PC, Linux too: the phone stays in mass storage until",
+    "then you may move the cable to any computer, Linux or a Mac too: the phone stays in mass storage until",
     "it restarts.",
 ];
 const NOT_UNLOCKED_IT: &str = "Il telefono non è sbloccato (manca IS_UNLOCKED): fai prima la preparazione con WPinternals su Windows \
@@ -1457,7 +1457,7 @@ pub fn act_boot(ctx: &mut Ctx, choice: Option<BootChoice>) -> Result<()> {
     Ok(())
 }
 
-/// Watches the USB side for 3 minutes; captures the K1 serial log on Linux.
+/// Watches the USB side for 3 minutes; captures the K1 serial log on Linux and macOS.
 pub fn watch_after_boot(ctx: &Ctx, log_dir: &Path, entry: Option<&Entry>) -> Result<String> {
     let ui = &*ctx.ui;
     let serial = entry.map(|e| e.get("serial").to_string()).filter(|s| !s.is_empty());
@@ -1523,6 +1523,10 @@ pub fn capture_serial(ctx: &Ctx, _log_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// How the serial port of the phone starts its name in /dev.
+#[cfg(unix)]
+const SERIAL_PORT: &str = if cfg!(target_os = "macos") { "cu.usbmodem" } else { "ttyACM" };
+
 #[cfg(unix)]
 pub fn capture_serial(ctx: &Ctx, log_dir: &Path) -> Result<()> {
     use std::os::fd::AsRawFd;
@@ -1533,7 +1537,7 @@ pub fn capture_serial(ctx: &Ctx, log_dir: &Path) -> Result<()> {
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with("ttyACM"))
+            .filter(|e| e.file_name().to_string_lossy().starts_with(SERIAL_PORT))
             .map(|e| e.path())
             .collect();
         found.sort();
@@ -1546,7 +1550,7 @@ pub fn capture_serial(ctx: &Ctx, log_dir: &Path) -> Result<()> {
         port = ports();
     }
     let Some(port) = port else {
-        ui.warn(L!("Nessuna /dev/ttyACM*", "No /dev/ttyACM*"));
+        ui.warn(&Lf!("Nessuna /dev/{SERIAL_PORT}*", "No /dev/{SERIAL_PORT}*"));
         return Ok(());
     };
     let out = log_dir.join("serial.log");
@@ -1786,7 +1790,7 @@ fn restore_image(ctx: &Ctx, d: &Disk, part: &gpt::Partition, folder: &Path) -> R
             done += n as u64;
             ui.progress("EFIESP", done, Some(part.size()));
         }
-        dst.sync_all().map_err(io_at(&d.raw))?;
+        ctx.system.sync_raw(&dst).map_err(io_at(&d.raw))?;
     }
     let mut raw = ctx.system.open_raw(d, false).map_err(io_at(&d.raw))?;
     let mut h = Sha256::new();

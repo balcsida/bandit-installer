@@ -1,6 +1,7 @@
-//! Everything that differs between Linux and Windows.
+//! Everything that differs between Linux, macOS and Windows.
 //!
 //! Linux: block devices, lsblk/sysfs, mount, sudo.
+//! macOS: `/dev/rdiskN`, diskutil, ioreg, sudo.
 //! Windows: `\\.\PhysicalDriveN`, PowerShell storage cmdlets, volume paths,
 //! UAC elevation, bcdedit.
 //!
@@ -19,8 +20,14 @@ use std::time::{Duration, Instant};
 use crate::gpt::{self, Gpt, Partition};
 
 pub mod image;
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(any(target_os = "macos", test))]
+pub mod mactext;
+#[cfg(unix)]
+pub mod unix;
 #[cfg(windows)]
 pub mod windows;
 
@@ -29,6 +36,8 @@ pub const IS_WINDOWS: bool = cfg!(windows);
 pub fn platform_tools_url() -> &'static str {
     if IS_WINDOWS {
         "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+    } else if cfg!(target_os = "macos") {
+        "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip"
     } else {
         "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
     }
@@ -57,7 +66,7 @@ fn fail<T>(text: impl Into<String>) -> Result<T, SysError> {
 
 #[derive(Clone, Debug)]
 pub struct Disk {
-    /// Linux /dev/sdb, Windows disk number.
+    /// Linux /dev/sdb, macOS /dev/disk4, Windows disk number.
     pub ident: String,
     /// Path opened for raw reads.
     pub raw: PathBuf,
@@ -332,13 +341,18 @@ pub trait System: Send + Sync {
     /// `window`: the new copy shows a window of its own, so it needs no console (Windows).
     fn elevate(&self, args: &[String], window: bool) -> SysError;
 
-    /// Files written as root on Linux go back to the user who ran sudo.
+    /// Files written as root (Linux, macOS) go back to the user who ran sudo.
     fn give_back(&self, _path: &Path) {}
 
     fn list_disks(&self) -> Result<Vec<Disk>, SysError>;
 
     fn open_raw(&self, disk: &Disk, write: bool) -> std::io::Result<std::fs::File> {
         std::fs::OpenOptions::new().read(true).write(write).open(&disk.raw)
+    }
+
+    /// Makes sure that what was written through [`System::open_raw`] has reached the disk.
+    fn sync_raw(&self, file: &std::fs::File) -> std::io::Result<()> {
+        file.sync_all()
     }
 
     fn partition_node(&self, disk: &Disk, part: &Partition) -> Result<String, SysError>;
@@ -483,7 +497,9 @@ pub fn get_system(root_dir: &Path, test_mode: bool) -> Arc<dyn System> {
     }
     #[cfg(windows)]
     return Arc::new(windows::WindowsSystem::new(root_dir, test_mode));
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    return Arc::new(macos::MacSystem::new(root_dir, test_mode));
+    #[cfg(all(unix, not(target_os = "macos")))]
     return Arc::new(linux::LinuxSystem::new(root_dir, test_mode));
 }
 

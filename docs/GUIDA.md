@@ -34,7 +34,7 @@ questo installer** e **funziona solo su Windows** (Windows 10 o 11). Serve solo 
 **Completa**, e prima che l'installer tocchi il telefono:
 
 1. **Sblocca il bootloader** con WPinternals su un PC Windows. È sempre il primo passo, fatto su
-   Windows, anche se poi userai l'installer su Linux. Senza sblocco BootShim non parte e l'installer si
+   Windows, anche se poi userai l'installer su Linux o macOS. Senza sblocco BootShim non parte e l'installer si
    ferma («manca IS_UNLOCKED»).
 2. **Passa in mass storage** con WPinternals (*Switch to Mass Storage Mode*). La modalità mass storage
    si attiva solo da WPinternals, quindi solo da Windows. Il telefono mostra un simbolo USB e le sue
@@ -44,11 +44,12 @@ questo installer** e **funziona solo su Windows** (Windows 10 o 11). Serve solo 
 |---|---|
 | Windows | WPinternals: sblocco, poi mass storage; poi avvia l'installer sullo stesso PC. |
 | Linux | Sul PC Windows, WPinternals: sblocco, poi mass storage. Sposta il cavo USB sul PC Linux (il telefono resta in mass storage fino al riavvio) e avvia lì l'installer. |
+| macOS | Come su Linux: sblocco e mass storage con WPinternals sul PC Windows, poi sposta il cavo USB sul Mac e avvia lì l'installer. |
 
 Se il telefono si riavvia prima che la catena di avvio sia installata (per esempio hai interrotto il
 backup e lo hai riavviato), esce dal mass storage: rimettilo in mass storage da WPinternals su Windows e
-sposta di nuovo il cavo. Dalla verifica di lk1st in poi l'installer usa solo fastboot e adb, su Windows o
-Linux. **Pulita** e **Aggiornamento** non hanno mai bisogno di WPinternals. WPinternals serve di nuovo
+sposta di nuovo il cavo. Dalla verifica di lk1st in poi l'installer usa solo fastboot e adb, su Windows,
+Linux o macOS. **Pulita** e **Aggiornamento** non hanno mai bisogno di WPinternals. WPinternals serve di nuovo
 solo per tornare a Windows (scrittura di un FFU dalla modalità flash,
 [sezione 13](#13-tornare-a-windows)).
 
@@ -82,8 +83,8 @@ solo per tornare a Windows (scrittura di un FFU dalla modalità flash,
 
 - Un **Nokia Lumia 1520** (RM-937, RM-938, RM-939 o RM-940).
 - Per la **Completa**: un **PC Windows 10/11** per lo sblocco con
-  [WPinternals](https://github.com/ReneLergner/WPinternals). L'installer funziona su quel PC oppure su
-  un PC **Linux**.
+  [WPinternals](https://github.com/ReneLergner/WPinternals). L'installer funziona su quel PC, su un PC
+  **Linux** o su un **Mac** (macOS 11 o successivo, Apple silicon o Intel).
 - Un buon cavo USB, collegato direttamente al PC (niente hub). Uno difettoso si nota come «due letture
   diverse» o come telefono che sparisce da adb.
 - La batteria **sopra il 50%**: in TWRP la porta USB del PC la carica poco.
@@ -97,7 +98,7 @@ solo per tornare a Windows (scrittura di un FFU dalla modalità flash,
 
 | Cosa | Da dove | Dove metterlo |
 |---|---|---|
-| L'installer: `bandit-installer-<versione>-windows.zip` oppure `bandit-installer-<versione>-linux.tar.gz` | [release dell'installer](https://github.com/lumia-msm8974/bandit-installer/releases) | una cartella con abbastanza spazio libero |
+| L'installer: `bandit-installer-<versione>-windows.zip`, `bandit-installer-<versione>-linux.tar.gz` oppure `bandit-installer-<versione>-macos.tar.gz` | [release dell'installer](https://github.com/lumia-msm8974/bandit-installer/releases) | una cartella con abbastanza spazio libero |
 | La ROM: `lineage-18.1-AAAAMMGG-UNOFFICIAL-bandit.zip` **e** `SHA256SUMS` | [release di android_device_nokia_bandit](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases) | la cartella `rom` dell'installer |
 | La TWRP: `twrp-3.7.0_9-2-bandit.img` (facoltativa: se manca la scarica l'installer) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212) | la cartella `twrp` dell'installer |
 
@@ -140,12 +141,44 @@ sudo dnf install util-linux ntfs-3g android-tools gtk4        # Fedora
 Senza GTK 4, o senza un desktop (via SSH), l'installer funziona nel terminale, come con `--text`. Se
 mancano `adb`/`fastboot` l'installer può scaricare la copia di Google.
 
+### macOS
+
+Non c'è niente da installare: l'installer usa quello che macOS ha già (`diskutil`, il lettore NTFS per
+il passo del firmware) e fastboot e adb non hanno bisogno di driver. Se mancano `adb`/`fastboot`
+l'installer può scaricare la copia di Google. Serve macOS 11 o successivo, su Apple silicon o Intel.
+
+- **Scompatta il pacchetto nel Terminale**, non con un doppio clic:
+
+  ```bash
+  cd ~/Downloads
+  tar -xzf bandit-installer-<versione>-macos.tar.gz
+  cd bandit-installer-<versione>
+  ```
+
+  Il programma non è firmato da uno sviluppatore registrato presso Apple. macOS marca quello che un
+  browser scarica, e quello che il Finder ne estrae, e non avvia un programma non firmato che porta
+  quel marchio. `tar` non lascia marchi. Se la cartella è stata scompattata dal Finder o da Safari, il
+  launcher si ferma e stampa il comando che toglie il marchio (`xattr -dr com.apple.quarantine
+  <cartella>`): eseguilo solo se ti fidi del pacchetto (controllalo con `SHA256SUMS` della release).
+- **La finestra** ha bisogno di GTK 4, che macOS non ha: `brew install gtk4`
+  ([Homebrew](https://brew.sh)). Senza, l'installer funziona nel terminale, come con `--text`, e fa le
+  stesse cose.
+- **Quando il telefono è in mass storage** macOS mostra nel Finder i suoi volumi Windows (MainOS, Data,
+  EFIESP…) e può dire che un disco *non è leggibile*: scegli **Ignora**, mai *Inizializza*. Non aprire,
+  modificare o espellere quei volumi mentre l'installer lavora.
+- La prima volta macOS può chiedere se il Terminale può accedere ai file su un volume rimovibile:
+  consenti, altrimenti il passo del firmware non riesce a leggere il telefono.
+
+La versione per macOS è nuova: viene compilata e provata in automatico su un Mac, con un'immagine disco
+al posto del telefono, ma **nessuno l'ha ancora usata con un telefono vero**. Tieni il backup completo.
+
 ## 5. Avviare l'installer
 
 | Sistema | Come |
 |---|---|
 | Windows | doppio clic su `bandit-installer.exe` (o `installer.bat`) e accetta la richiesta di amministratore |
 | Linux | `./installer.sh` in un terminale; chiede la password con `sudo` |
+| macOS | `./installer.sh` nel Terminale, dalla cartella scompattata; chiede la password con `sudo` |
 
 I permessi di amministratore (root) servono per leggere e scrivere il disco del telefono in mass
 storage (Completa). Pulita e Aggiornamento usano solo adb e fastboot: per loro basta `--no-elevate`.
@@ -181,8 +214,8 @@ modalità parte da un telefono già sbloccato (vedi
 1. Segui le istruzioni di WPinternals per **sbloccare il bootloader**.
 2. In WPinternals scegli **Switch to Mass Storage Mode**. Il telefono mostra un simbolo USB e le sue
    partizioni compaiono sul PC.
-3. Installer su Linux: ora sposta il cavo USB sul PC Linux. Il telefono resta in mass storage fino al
-   riavvio.
+3. Installer su Linux o macOS: ora sposta il cavo USB su quel computer. Il telefono resta in mass
+   storage fino al riavvio.
 
 L'installer non usa mai WPinternals. La modalità Completa controlla lo sblocco (la partizione
 `IS_UNLOCKED` che WPinternals aggiunge) prima di ogni altra cosa e si ferma subito, senza scrivere
@@ -361,6 +394,8 @@ del provisioning, log) in un posto sicuro.
 | «Più di un dispositivo» | Scollega gli altri telefoni (anche adb via Wi-Fi), oppure usa `--serial <seriale>`. |
 | fastboot o adb non compaiono (Windows) | Manca il driver: in Gestione dispositivi il telefono compare come *Android* con un triangolo giallo. Installa *Google, Inc. - Android Bootloader Interface* dagli aggiornamenti driver facoltativi di Windows Update (vedi «Preparare il PC»). |
 | «TWRP è in modalità ADB Sideload» | ADB Sideload è stato avviato dallo schermo del telefono. Premi *Cancel* sul telefono: il sideload lo avvia l'installer. Non toccare lo schermo della TWRP mentre l'installer lavora. |
+| macOS: «Il disco inserito non è leggibile da questo computer» | È una delle partizioni del telefono. Scegli *Ignora*, mai *Inizializza*. |
+| macOS: impossibile aprire «bandit-installer», lo sviluppatore non può essere verificato | La cartella ha ancora il marchio di download di macOS: vedi [Preparare il PC](#4-preparare-il-pc), macOS. |
 | La TWRP è sul telefono ma l'installer continua ad aspettare | Chiudi programmi MTP o finestre del file manager sul PC; scollega e ricollega il cavo. |
 | «La TWRP segnala che l'installazione della ROM non è riuscita» | Guarda `work/logs/rom-<data>/recovery.log`; riavvia l'installer. |
 | Dopo un riavvio col cavo collegato il telefono resta sulla **schermata della batteria** e Android non parte | Scollega il cavo e premi solo il tasto di accensione: parte normalmente. Succedeva a batteria quasi piena, con la TWRP degli installer precedenti alla 0.3.5 e con le ROM precedenti al 4/12/2026: aggiorna entrambi. |

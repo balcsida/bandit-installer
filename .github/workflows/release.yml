@@ -1,0 +1,80 @@
+# A version tag (v0.3.6, v0.3.6-test1): the tests and the packages of build.yml, then a
+# draft release with the three packages, SHA256SUMS and the text of release-notes.md.
+#
+# The release is a draft: nobody sees it until someone adds what changed and what was tried
+# on a phone, and publishes it. A tag with a hyphen (v0.3.6-test1) makes a pre-release.
+#
+#   git tag v0.3.6 && git push origin v0.3.6      (after setting version = "0.3.6" in Cargo.toml)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: The tag is the version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, Cargo.toml says version $version: the packages would carry the wrong name"
+            exit 1
+          fi
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release and its files
+      id-token: write # the attestation is signed as this workflow
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bandit-installer-*
+          path: dist
+          merge-multiple: true
+
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          ls -l
+          for system in linux.tar.gz macos.tar.gz windows.zip; do
+            ls bandit-installer-*-"$system" > /dev/null
+          done
+          sha256sum bandit-installer-* > SHA256SUMS
+          cat SHA256SUMS
+
+      # who downloads a package can check that this workflow built it from this tag:
+      #   gh attestation verify <file> --repo <owner>/<repository>
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/bandit-installer-*
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          sed -e "s|@VERSION@|$version|g" -e "s|@TAG@|$GITHUB_REF_NAME|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" \
+            .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          kind=()
+          case "$version" in
+            *-*) kind=(--prerelease) ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag "${kind[@]}" \
+            --title "bandit-installer $version" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
