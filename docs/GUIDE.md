@@ -107,10 +107,15 @@ The installer checks the ROM zip against `SHA256SUMS` and the TWRP image against
 
 ### Windows
 
-1. Install the [Google USB driver](https://developer.android.com/studio/run/win-usb), so that Windows
-   recognises the phone in fastboot and adb. In Device Manager the phone must show as *Android
-   Bootloader Interface* in fastboot and *Android ADB Interface* in TWRP; if it shows with a yellow mark,
-   right click → *Update driver* → *Browse* → the folder of the Google USB driver.
+1. Windows needs a driver for the phone in fastboot and in adb. In Device Manager the phone must show as
+   *Android Bootloader Interface* in fastboot and *Android ADB Interface* in TWRP. If it shows as *Android*
+   with a yellow mark, install **Google, Inc. - Android Bootloader Interface** from Windows Update
+   (*Settings → Windows Update → Advanced options → Optional updates → Driver updates*): that driver
+   knows lk1st's fastboot (USB `18d1:d00d`). The downloadable
+   [Google USB driver](https://developer.android.com/studio/run/win-usb) does not list that id, so
+   *Update driver → Browse* finds nothing in its folder: with it, pick the driver by hand (*Let me pick
+   from a list → Have Disk → Android Bootloader Interface*). The installer waits and goes on by itself
+   as soon as fastboot answers.
 2. Nothing else is needed for the installer itself: it is one program with its own window.
 3. `fastboot` and `adb` are not needed in advance: the installer offers to download Google's Platform
    Tools into its `tools\` folder.
@@ -341,7 +346,8 @@ safe place.
 | "is not the expected file" (TWRP) | Delete the image in `twrp` and let the installer download it again. |
 | "No SHA-256 found" | Put the `SHA256SUMS` from the ROM's release page next to the zip. |
 | "More than one device" | Disconnect other phones (also adb over Wi-Fi), or use `--serial <serial>`. |
-| fastboot or adb does not appear (Windows) | Check the Google USB driver in Device Manager. |
+| fastboot or adb does not appear (Windows) | The driver is missing: in Device Manager the phone shows as *Android* with a yellow mark. Install *Google, Inc. - Android Bootloader Interface* from the optional driver updates of Windows Update (see "Prepare the PC"). |
+| "TWRP is in ADB Sideload mode" | ADB Sideload was started on the phone's screen. Press *Cancel* on the phone: the installer starts the sideload itself. Do not touch TWRP's screen while the installer works. |
 | TWRP shows on the phone but the installer keeps waiting | Close any MTP or file manager window on the PC; unplug and plug the cable. |
 | "TWRP reports that the ROM installation failed" | Look at `work/logs/rom-<date>/recovery.log`; run the installer again. |
 | After a restart with the cable connected the phone stays on the **battery screen** and Android does not start | Unplug the cable and press only the power key: it starts normally. It happened with a nearly full battery, with the TWRP of installers before 0.3.5 and ROM builds before 2026-12-04: update both. |

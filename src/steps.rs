@@ -1205,6 +1205,7 @@ pub fn wait_fastboot(ctx: &Ctx, timeout: f64, help_lines: Option<Vec<String>>) -
         ui.show(L!("Riavvio", "Restart"), &help);
     }
     let mut seen: Vec<&'static str> = Vec::new();
+    let mut out_of_reach = false;
     let found = wait(ui, Some(timeout), 1.5, || {
         let s = ctx.phone.snapshot();
         if !seen.contains(&s.mode) {
@@ -1216,7 +1217,17 @@ pub fn wait_fastboot(ctx: &Ctx, timeout: f64, help_lines: Option<Vec<String>>) -
             }
         }
         if s.mode == "fastboot" {
-            return Ok(Some(or_unknown(s.detail)));
+            // fastboot gave the product ("?" when it has none): the phone answers
+            if !s.detail.is_empty() {
+                return Ok(Some(s.detail));
+            }
+            // only the USB ids say fastboot: the program itself does not reach the phone
+            if !out_of_reach {
+                out_of_reach = true;
+                ui.warn(fastboot_out_of_reach());
+            }
+            ui.status(L!("Attesa che fastboot raggiunga il telefono…", "Waiting for fastboot to reach the phone…"));
+            return Ok(None);
         }
         if s.mode == "edl" {
             abort!(
@@ -1234,6 +1245,7 @@ pub fn wait_fastboot(ctx: &Ctx, timeout: f64, help_lines: Option<Vec<String>>) -
     })?;
     match found {
         Some(product) => Ok(product),
+        None if out_of_reach => Err(Error::Abort(fastboot_out_of_reach().to_string())),
         None => Err(Error::Abort(
             L!(
                 "fastboot non è comparso. Se lo schermo mostra un punto esclamativo o «Cannot load this LK image», annota il messaggio \
@@ -1243,6 +1255,29 @@ pub fn wait_fastboot(ctx: &Ctx, timeout: f64, help_lines: Option<Vec<String>>) -
             )
             .to_string(),
         )),
+    }
+}
+
+/// The USB ids show the phone in fastboot, but the fastboot program lists no device.
+fn fastboot_out_of_reach() -> &'static str {
+    if sysdeps::IS_WINDOWS {
+        L!(
+            "Il telefono è in fastboot ma il programma fastboot non lo raggiunge: a Windows manca il driver. Installa «Google, Inc. - \
+             Android Bootloader Interface» da Windows Update (Impostazioni → Windows Update → Opzioni avanzate → Aggiornamenti \
+             facoltativi → Aggiornamenti driver), oppure scegli a mano «Android Bootloader Interface» del Google USB Driver in \
+             Gestione dispositivi. L'installer prosegue da solo appena fastboot risponde.",
+            "The phone is in fastboot but the fastboot program cannot reach it: Windows has no driver for it. Install \"Google, Inc. - \
+             Android Bootloader Interface\" from Windows Update (Settings → Windows Update → Advanced options → Optional updates → \
+             Driver updates), or pick \"Android Bootloader Interface\" of the Google USB Driver by hand in Device Manager. The \
+             installer goes on by itself as soon as fastboot answers."
+        )
+    } else {
+        L!(
+            "Il telefono è in fastboot ma il programma fastboot non lo raggiunge: controlla che nessun altro programma lo stia usando \
+             (un altro fastboot o adb), poi stacca e riattacca il cavo. L'installer prosegue da solo appena fastboot risponde.",
+            "The phone is in fastboot but the fastboot program cannot reach it: check that no other program is using it (another \
+             fastboot or adb), then unplug the cable and plug it in again. The installer goes on by itself as soon as fastboot answers."
+        )
     }
 }
 

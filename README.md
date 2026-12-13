@@ -144,8 +144,10 @@ the phone in its OTA metadata; it contains the phone's firmware.
 - Battery above 50%, a good USB cable, no USB hub.
 - Nothing to install for the installer itself: it is one program, with the kit in `payload/` next to it.
 - **Android Platform Tools** (`fastboot`, `adb`): the installer can download Google's copy into `tools/`. An adb older than 1.0.39 (for example a 2015 `C:\adb`) does not work with TWRP, so the installer replaces it with its own copy.
-- Windows: the [Google USB driver](https://developer.android.com/studio/run/win-usb) for fastboot and
-  adb. The BCD is written by the installer's own writer, as on Linux (Windows' `bcdedit`
+- Windows: a driver for fastboot and adb, *Google, Inc. - Android Bootloader Interface* from the optional
+  driver updates of Windows Update (the downloadable
+  [Google USB driver](https://developer.android.com/studio/run/win-usb) does not list lk1st's fastboot id,
+  `18d1:d00d`). The BCD is written by the installer's own writer, as on Linux (Windows' `bcdedit`
   only with `LUMIA_BCD_WRITER=bcdedit`).
 - Linux: `util-linux`, `ntfs3` or `ntfs-3g` for the firmware step. The BCD is written by the
   installer itself (`regfw.rs`), no extra package is needed.

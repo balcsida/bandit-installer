@@ -18,7 +18,8 @@
 //! FAKE_SIDELOAD_FAIL, FAKE_SIDELOAD_LOST (first `twrp sideload` lost), FAKE_REREAD_BUSY
 //! (blockdev --rereadpt fails), FAKE_BOOT_BAD (boot partition not written), FAKE_MOUNTED,
 //! FAKE_NO_HEAD (toybox without head), FAKE_ORS_DOWN (TWRP never takes commands),
-//! FAKE_CRLF (exec-out turns LF into CR LF, as older adb builds do on Windows).
+//! FAKE_CRLF (exec-out turns LF into CR LF, as older adb builds do on Windows),
+//! FAKE_HAND_SIDELOAD (ADB Sideload started on the phone's screen while the installer waits).
 //!
 //! TWRP behaviours copied from the real phone: the `twrp` client prints "Segmentation
 //! fault" and exits 139 after the command; adb sideload stops at 47% with
@@ -413,7 +414,15 @@ fn run_shell(cmd: &str) -> Out {
     }
     if cmd.contains("getprop sys.usb.config") {
         // android::settle_usb: uptime, USB config and state
-        return text(0, "30.00 mtp,adb mtp,adb\n");
+        if env("FAKE_HAND_SIDELOAD").is_some() && count("hand-sideload") == 1 {
+            // somebody starts ADB Sideload on the phone's screen: no shell until it is cancelled,
+            // which happens after a few looks at `adb devices`
+            wr("state", "sideload");
+            wr("hand", "3");
+            return (1, b"error: closed\n".to_vec());
+        }
+        // as TWRP 3.7.0_9-2 answers on an RM-1045: it never sets sys.usb.state
+        return text(0, "up=30.00 config=mtp,adb state= kernel=CONFIGURED\n");
     }
     if cmd.contains("bandit-tools-checked") {
         return text(0, "bandit-tools-checked\n");
@@ -531,6 +540,15 @@ fn adb(all: &[String]) -> i32 {
                     state = "recovery".into();
                 }
             }
+            let hand = rd("hand", "0").parse::<i32>().unwrap_or(0);
+            if state == "sideload" && hand > 0 {
+                // FAKE_HAND_SIDELOAD: the person presses Cancel on the phone after a moment
+                wr("hand", &(hand - 1).to_string());
+                if hand == 1 {
+                    wr("state", "recovery");
+                    state = "recovery".into();
+                }
+            }
             let mut listed = "List of devices attached\n".to_string();
             if ["recovery", "sideload", "device"].contains(&state.as_str()) {
                 listed.push_str(&format!("{}\t{state}\n", serial()));
@@ -574,6 +592,11 @@ fn adb(all: &[String]) -> i32 {
             return 0;
         }
         _ => {}
+    }
+    if state == "sideload" && (c == "shell" || c == "exec-out") {
+        // what adb says when the recovery is in sideload mode
+        out(b"error: closed\n");
+        return 1;
     }
     if state != "recovery" && state != "device" {
         err(&format!("adb: no devices/emulators found ({state})\n"));

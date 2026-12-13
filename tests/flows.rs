@@ -178,6 +178,7 @@ fn run_installer(name: &str, mode: &str, setup: Setup) -> Case {
         "FAKE_NO_HEAD",
         "FAKE_ORS_DOWN",
         "FAKE_CRLF",
+        "FAKE_HAND_SIDELOAD",
         "BANDIT_TWRP_WAIT_S",
     ] {
         cmd.env_remove(key);
@@ -378,6 +379,23 @@ fn update_twrp_never_takes_commands() {
         .says("did not start within 60 s (last adb answer:")
         .says("adb devices:");
     assert_eq!(c.file("installed"), "");
+}
+
+#[test]
+fn update_sideload_started_by_hand() {
+    // ADB Sideload started on the phone's screen while the installer waits for TWRP: the shell is
+    // closed ("error: closed"). The installer says so, waits for Cancel on the phone and goes on.
+    let c = run_installer("update-hand-sideload", "update", Setup { env: &[("FAKE_HAND_SIDELOAD", "1")], ..Setup::default() });
+    c.rc(0).says("TWRP is in ADB Sideload mode").says("press Cancel on the phone").says("TWRP is out of ADB Sideload mode").installed();
+    assert!(!c.out.contains("is not root"), "{}", c.out);
+}
+
+#[test]
+fn update_usb_is_steady_without_sys_usb_state() {
+    // the fake answers as TWRP 3.7.0_9-2 does on an RM-1045: sys.usb.state is never set
+    let c = run_installer("update-steady", "update", Setup::default());
+    c.rc(0).installed();
+    assert!(!c.out.contains("did not settle"), "{}", c.out);
 }
 
 #[test]

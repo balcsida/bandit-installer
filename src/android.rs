@@ -655,28 +655,73 @@ pub fn boot_recovery(ctx: &Ctx, image: &Path, label: &str) -> Result<()> {
 /// Seconds of uptime before which the recovery may still switch USB.
 pub const USB_SETTLE_S: f64 = 12.0;
 
+/// What the recovery is asked about its USB: uptime, the configuration it wants, the one it
+/// says it has, and the kernel's own word on the link.
+const USB_PROBE: &str = "echo up=$(cut -d' ' -f1 /proc/uptime) config=$(getprop sys.usb.config) state=$(getprop sys.usb.state) \
+                         kernel=$(cat /sys/class/android_usb/android0/state 2>/dev/null)";
+
+/// True when the answer to USB_PROBE says the recovery is done switching USB.
+///
+/// A recovery that sets sys.usb.state is done when it equals sys.usb.config. The TWRP
+/// 3.7.0_9-2 of the kit never sets it (seen on an RM-1045, 2026-12-13): there the kernel's
+/// word counts, CONFIGURED once the PC has taken the link.
+fn usb_steady(answer: &str) -> bool {
+    let field = |key: &str| answer.split_whitespace().find_map(|f| f.strip_prefix(key).and_then(|v| v.strip_prefix('='))).unwrap_or("");
+    let (config, state, kernel) = (field("config"), field("state"), field("kernel"));
+    let switched = if state.is_empty() { kernel.is_empty() || kernel == "CONFIGURED" } else { state == config };
+    field("up").parse::<f64>().is_ok_and(|up| up >= USB_SETTLE_S) && switched
+}
+
+/// The recovery in ADB sideload has no shell: nothing can be asked until that is cancelled.
+/// Seen when ADB Sideload is started on the phone's screen while the installer still waits.
+fn leave_sideload(ctx: &Ctx, label: &str) -> Result<()> {
+    let ui = &*ctx.ui;
+    ui.warn(&Lf!(
+        "{label} è in modalità ADB Sideload: la sua shell è chiusa e l'installer non può lavorare. Se il telefono mostra \
+         «ADB Sideload», premi Cancel sul telefono: il sideload lo avvia l'installer quando serve.",
+        "{label} is in ADB Sideload mode: its shell is closed and the installer cannot work. If the phone shows \
+         \"ADB Sideload\", press Cancel on the phone: the installer starts the sideload itself when it is time."
+    ));
+    if wait_adb_state(ctx, &["recovery"], 300.0, None)?.is_none() {
+        abort!(
+            "{}",
+            Lf!(
+                "{label} è rimasta in modalità ADB Sideload. Annullala sul telefono (o riavvia il telefono in lk1st), poi riavvia l'installer.",
+                "{label} stayed in ADB Sideload mode. Cancel it on the phone (or restart the phone into lk1st), then run the installer again."
+            )
+        );
+    }
+    ui.ok(&Lf!("{label} è uscita dalla modalità ADB Sideload", "{label} is out of ADB Sideload mode"));
+    Ok(())
+}
+
+fn in_sideload(ctx: &Ctx) -> bool {
+    ctx.phone.adb_states().iter().any(|s| s == "sideload")
+}
+
 /// Waits until the recovery is done switching USB.
 ///
 /// TWRP switches USB to mtp,adb about 6.5 s after the kernel starts (seen on a Lumia 930):
 /// the link goes down and up twice and adb loses the phone each time. Work starts only
-/// after USB_SETTLE_S of uptime, with sys.usb.state equal to sys.usb.config and adb
-/// answering every second for LUMIA_USB_STEADY_S (4 s).
-pub fn settle_usb(ctx: &Ctx, limit: f64) -> Result<bool> {
+/// after USB_SETTLE_S of uptime, with the switch done (see usb_steady) and adb answering
+/// every second for LUMIA_USB_STEADY_S (4 s).
+pub fn settle_usb(ctx: &Ctx, label: &str, limit: f64) -> Result<bool> {
     let ui = &*ctx.ui;
     let steady_for = env_seconds("LUMIA_USB_STEADY_S", 4.0);
-    let probe = "echo $(cut -d' ' -f1 /proc/uptime) $(getprop sys.usb.config) $(getprop sys.usb.state)";
-    let end = Instant::now() + Duration::from_secs_f64(limit);
+    let mut end = Instant::now() + Duration::from_secs_f64(limit);
     let mut steady_since: Option<Instant> = None;
     let mut said = false;
     while Instant::now() < end {
         ui.check_cancel()?;
-        let (rc, out) = ctx.phone.adb_opt(&["shell", probe], 10.0, true, false);
-        let f: Vec<&str> = out.split_whitespace().collect();
-        let ok = rc == 0 && f.len() == 3 && f[0].parse::<f64>().is_ok_and(|up| up >= USB_SETTLE_S) && f[1] == f[2];
-        if ok {
+        let (rc, out) = ctx.phone.adb_opt(&["shell", USB_PROBE], 10.0, true, false);
+        if rc == 0 && usb_steady(&out) {
             if steady_since.get_or_insert_with(Instant::now).elapsed().as_secs_f64() >= steady_for {
                 return Ok(true);
             }
+        } else if rc != 0 && in_sideload(ctx) {
+            leave_sideload(ctx, label)?;
+            (end, steady_since) = (Instant::now() + Duration::from_secs_f64(limit), None);
+            continue;
         } else {
             steady_since = None;
             if !said {
@@ -709,28 +754,35 @@ pub fn wait_recovery(ctx: &Ctx, label: &str) -> Result<()> {
             )
         );
     }
-    let end = Instant::now() + Duration::from_secs(120);
+    let no_shell = Lf!(
+        "{label} è su adb ma la shell non risponde. Riavvia il telefono in lk1st e riprova.",
+        "{label} is on adb but its shell does not answer. Restart the phone into lk1st and try again."
+    );
+    let mut end = Instant::now() + Duration::from_secs(120);
     loop {
         if Instant::now() >= end {
-            abort!(
-                "{}",
-                Lf!(
-                    "{label} è su adb ma la shell non risponde. Riavvia il telefono in lk1st e riprova.",
-                    "{label} is on adb but its shell does not answer. Restart the phone into lk1st and try again."
-                )
-            );
+            abort!("{no_shell}");
         }
         ui.check_cancel()?;
         let (_rc, out) = ctx.phone.adb_quiet(&["shell", "echo bandit-shell-ok"], 15.0);
         if out.contains("bandit-shell-ok") {
             break;
         }
+        if in_sideload(ctx) {
+            leave_sideload(ctx, label)?;
+            end = Instant::now() + Duration::from_secs(120);
+            continue;
+        }
         ui.sleep(2.0)?;
     }
-    settle_usb(ctx, 90.0)?;
+    settle_usb(ctx, label, 90.0)?;
     let (_rc, out) = ctx.phone.adb_quiet(&["shell", "id -u"], 15.0);
     let uid = out.trim();
     if uid != "0" {
+        // a number is a user that is not root; anything else is adb's own complaint
+        if uid.is_empty() || !uid.chars().all(|c| c.is_ascii_digit()) {
+            abort!("{no_shell} (adb: {})", tail(uid, 200));
+        }
         abort!("{}", Lf!("adb in {label} non è root (uid {uid}).", "adb in {label} is not root (uid {uid})."));
     }
     ui.ok(&Lf!("{label} pronta, adb root", "{label} ready, adb root"));
@@ -1285,6 +1337,21 @@ pub fn install_rom(ctx: &mut Ctx, wipe_data: bool, before_write: Option<fn(&mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_usb_of_the_recovery_is_steady() {
+        // a recovery that sets sys.usb.state: done when it follows sys.usb.config
+        assert!(usb_steady("up=30.00 config=mtp,adb state=mtp,adb kernel=CONFIGURED\n"));
+        assert!(!usb_steady("up=30.00 config=mtp,adb state=adb kernel=CONFIGURED"), "still switching");
+        assert!(!usb_steady("up=6.50 config=mtp,adb state=mtp,adb kernel=CONFIGURED"), "too early: it may still switch");
+        // TWRP 3.7.0_9-2 on an RM-1045 never sets sys.usb.state: the kernel's word counts
+        assert!(usb_steady("up=218.02 config=mtp,adb state= kernel=CONFIGURED"));
+        assert!(!usb_steady("up=218.02 config=mtp,adb state= kernel=DISCONNECTED"));
+        assert!(!usb_steady("up=218.02 config=mtp,adb state= kernel=CONNECTED"));
+        // neither word: adb answering is all there is to go by
+        assert!(usb_steady("up=40.1 config=adb state= kernel="));
+        assert!(!usb_steady("") && !usb_steady("error: closed") && !usb_steady("up=x config=adb state=adb kernel="));
+    }
 
     #[test]
     fn checksum_lines_are_read() {

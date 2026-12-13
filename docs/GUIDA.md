@@ -113,10 +113,15 @@ chiaro.
 
 ### Windows
 
-1. Installa il [driver USB di Google](https://developer.android.com/studio/run/win-usb), perché Windows
-   riconosca il telefono in fastboot e in adb. In Gestione dispositivi il telefono deve comparire come
-   *Android Bootloader Interface* in fastboot e *Android ADB Interface* in TWRP; se ha un triangolo
-   giallo: tasto destro → *Aggiorna driver* → *Cerca nel computer* → la cartella del driver di Google.
+1. A Windows serve un driver per il telefono in fastboot e in adb. In Gestione dispositivi il telefono
+   deve comparire come *Android Bootloader Interface* in fastboot e *Android ADB Interface* in TWRP. Se
+   compare come *Android* con un triangolo giallo, installa **Google, Inc. - Android Bootloader
+   Interface** da Windows Update (*Impostazioni → Windows Update → Opzioni avanzate → Aggiornamenti
+   facoltativi → Aggiornamenti driver*): quel driver conosce il fastboot di lk1st (USB `18d1:d00d`). Il
+   [driver USB di Google](https://developer.android.com/studio/run/win-usb) da scaricare non elenca
+   quell'id, quindi *Aggiorna driver → Cerca nel computer* non trova niente nella sua cartella: con quello
+   scegli il driver a mano (*Scegli da un elenco → Disco driver → Android Bootloader Interface*).
+   L'installer aspetta e prosegue da solo appena fastboot risponde.
 2. Per l'installer non serve altro: è un solo programma, con la sua finestra.
 3. `fastboot` e `adb` non servono in anticipo: l'installer propone di scaricare i Platform Tools di
    Google nella sua cartella `tools\`.
@@ -354,7 +359,8 @@ del provisioning, log) in un posto sicuro.
 | «non è il file atteso» (TWRP) | Cancella l'immagine in `twrp` e lascia che l'installer la riscarichi. |
 | «Nessun SHA-256» | Metti accanto allo zip il `SHA256SUMS` della pagina della release della ROM. |
 | «Più di un dispositivo» | Scollega gli altri telefoni (anche adb via Wi-Fi), oppure usa `--serial <seriale>`. |
-| fastboot o adb non compaiono (Windows) | Controlla il driver USB di Google in Gestione dispositivi. |
+| fastboot o adb non compaiono (Windows) | Manca il driver: in Gestione dispositivi il telefono compare come *Android* con un triangolo giallo. Installa *Google, Inc. - Android Bootloader Interface* dagli aggiornamenti driver facoltativi di Windows Update (vedi «Preparare il PC»). |
+| «TWRP è in modalità ADB Sideload» | ADB Sideload è stato avviato dallo schermo del telefono. Premi *Cancel* sul telefono: il sideload lo avvia l'installer. Non toccare lo schermo della TWRP mentre l'installer lavora. |
 | La TWRP è sul telefono ma l'installer continua ad aspettare | Chiudi programmi MTP o finestre del file manager sul PC; scollega e ricollega il cavo. |
 | «La TWRP segnala che l'installazione della ROM non è riuscita» | Guarda `work/logs/rom-<data>/recovery.log`; riavvia l'installer. |
 | Dopo un riavvio col cavo collegato il telefono resta sulla **schermata della batteria** e Android non parte | Scollega il cavo e premi solo il tasto di accensione: parte normalmente. Succedeva a batteria quasi piena, con la TWRP degli installer precedenti alla 0.3.5 e con le ROM precedenti al 4/12/2026: aggiorna entrambi. |
