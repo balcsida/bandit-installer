@@ -1,5 +1,5 @@
 # The shortest visit of the window: a picture of the first page, then its close button.
 # For the packaged program and for the window of root (.github/workflows/build.yml).
-sleep 4000
+sleep 7000
 {"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/window.png"}}
 {"e":"close"}

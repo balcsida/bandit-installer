@@ -22,7 +22,7 @@ pid=$!
 watch=$!
 # the screen as a person sees it, where the system lets a program look at it: not needed, and
 # not checked
-( sleep 3; screencapture -x "$shots/screen-early.png"; sleep 20; screencapture -x "$shots/screen-late.png" ) > /dev/null 2>&1 &
+( sleep 5; screencapture -x "$shots/screen-early.png"; sleep 18; screencapture -x "$shots/screen-late.png" ) > /dev/null 2>&1 &
 
 rc=0
 wait "$pid" || rc=$?

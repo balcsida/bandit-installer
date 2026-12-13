@@ -143,7 +143,8 @@ func toneColor(_ tone: String) -> Color {
 struct Wrapped: View {
     let text: String
     var font: Font = .body
-    var weight: Font.Weight = .regular
+    /// Left out, the font keeps its own weight: a headline stays a headline.
+    var weight: Font.Weight?
     var color: Color = .primary
 
     var body: some View {
@@ -468,9 +469,9 @@ struct AskCard: View {
             .padding(.vertical, 12)
         }
         .frame(width: 560)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)))
+        // the shadow belongs to the card alone: on the whole view, every control in it gets one too
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)).shadow(radius: 24))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(nsColor: .separatorColor)))
-        .shadow(radius: 24)
     }
 
     /// As on every Mac: the button that Return presses is the last one.

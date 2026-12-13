@@ -96,6 +96,10 @@ enum Shell {
         Shell.window = window
         window.makeKeyAndOrderFront(nil)
         app.activate(ignoringOtherApps: true)
+        // Where the keyboard moves between all controls, the first one (the phone card) would
+        // start with the focus ring, drawn for the size it had before its text arrived. Tab
+        // reaches it as before.
+        window.makeFirstResponder(nil)
 
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in tell(["e": "tick"]) }
         tell(["e": "start"])
