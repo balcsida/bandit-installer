@@ -84,7 +84,7 @@ solo per tornare a Windows (scrittura di un FFU dalla modalità flash,
 - Un **Nokia Lumia 1520** (RM-937, RM-938, RM-939 o RM-940).
 - Per la **Completa**: un **PC Windows 10/11** per lo sblocco con
   [WPinternals](https://github.com/ReneLergner/WPinternals). L'installer funziona su quel PC, su un PC
-  **Linux** o su un **Mac** (macOS 11 o successivo, Apple silicon o Intel).
+  **Linux** o su un **Mac** (macOS 12 o successivo, Apple silicon o Intel).
 - Un buon cavo USB, collegato direttamente al PC (niente hub). Uno difettoso si nota come «due letture
   diverse» o come telefono che sparisce da adb.
 - La batteria **sopra il 50%**: in TWRP la porta USB del PC la carica poco.
@@ -145,7 +145,8 @@ mancano `adb`/`fastboot` l'installer può scaricare la copia di Google.
 
 Non c'è niente da installare: l'installer usa quello che macOS ha già (`diskutil`, il lettore NTFS per
 il passo del firmware) e fastboot e adb non hanno bisogno di driver. Se mancano `adb`/`fastboot`
-l'installer può scaricare la copia di Google. Serve macOS 11 o successivo, su Apple silicon o Intel.
+l'installer può scaricare la copia di Google. Anche la finestra fa parte del programma. Serve macOS 12 o
+successivo, su Apple silicon o Intel.
 
 - **Scompatta il pacchetto nel Terminale**, non con un doppio clic:
 
@@ -160,9 +161,8 @@ l'installer può scaricare la copia di Google. Serve macOS 11 o successivo, su A
   quel marchio. `tar` non lascia marchi. Se la cartella è stata scompattata dal Finder o da Safari, il
   launcher si ferma e stampa il comando che toglie il marchio (`xattr -dr com.apple.quarantine
   <cartella>`): eseguilo solo se ti fidi del pacchetto (controllalo con `SHA256SUMS` della release).
-- **La finestra** ha bisogno di GTK 4, che macOS non ha: `brew install gtk4`
-  ([Homebrew](https://brew.sh)). Senza, l'installer funziona nel terminale, come con `--text`, e fa le
-  stesse cose.
+- **Senza un desktop** (via SSH) l'installer funziona nel terminale, come con `--text`, e fa le stesse
+  cose.
 - **Quando il telefono è in mass storage** macOS mostra nel Finder i suoi volumi Windows (MainOS, Data,
   EFIESP…) e può dire che un disco *non è leggibile*: scegli **Ignora**, mai *Inizializza*. Non aprire,
   modificare o espellere quei volumi mentre l'installer lavora.
@@ -170,7 +170,8 @@ l'installer può scaricare la copia di Google. Serve macOS 11 o successivo, su A
   consenti, altrimenti il passo del firmware non riesce a leggere il telefono.
 
 La versione per macOS è nuova: viene compilata e provata in automatico su un Mac, con un'immagine disco
-al posto del telefono, ma **nessuno l'ha ancora usata con un telefono vero**. Tieni il backup completo.
+al posto del telefono e uno script al posto della persona davanti alla finestra, ma **nessuno l'ha
+ancora usata con un telefono vero**. Tieni il backup completo.
 
 ## 5. Avviare l'installer
 

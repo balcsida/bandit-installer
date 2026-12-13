@@ -81,7 +81,7 @@ cable back. From the lk1st check onwards the installer only uses fastboot and ad
 - A **Nokia Lumia 1520** (RM-937, RM-938, RM-939 or RM-940).
 - For **Full**: a **Windows 10/11 PC** for the unlock with
   [WPinternals](https://github.com/ReneLergner/WPinternals). The installer itself runs on that PC, on
-  a **Linux** PC or on a **Mac** (macOS 11 or later, Apple silicon or Intel).
+  a **Linux** PC or on a **Mac** (macOS 12 or later, Apple silicon or Intel).
 - A good USB cable, plugged directly into the PC (no hub). A bad one shows up as "two different
   reads" or as the phone disappearing from adb.
 - The phone charged **above 50%**: in TWRP the PC's USB port charges it slowly.
@@ -139,7 +139,8 @@ Without GTK 4, or without a desktop (over SSH), the installer works in the termi
 
 Nothing needs to be installed: the installer uses what macOS has (`diskutil`, the NTFS reader for the
 firmware step) and fastboot and adb need no driver. If `adb`/`fastboot` are missing the installer can
-download Google's copy. macOS 11 or later, on Apple silicon or Intel.
+download Google's copy. The window is part of the program too. macOS 12 or later, on Apple silicon or
+Intel.
 
 - **Unpack the package in Terminal**, not with a double click:
 
@@ -154,9 +155,8 @@ download Google's copy. macOS 11 or later, on Apple silicon or Intel.
   leaves no mark. If the folder was unpacked by the Finder or by Safari, the launcher stops and prints
   the command that takes the mark off (`xattr -dr com.apple.quarantine <folder>`): run it only if you
   trust the package (check it against `SHA256SUMS` of the release).
-- **The window** needs GTK 4, which macOS does not have: `brew install gtk4`
-  ([Homebrew](https://brew.sh)). Without it the installer works in the terminal, as with `--text`, and
-  does the same things.
+- **Without a desktop** (over SSH) the installer works in the terminal, as with `--text`, and does the
+  same things.
 - **When the phone is in mass storage** macOS shows its Windows volumes (MainOS, Data, EFIESP…) in the
   Finder, and may say that a disk is *not readable*: choose **Ignore**, never *Initialize*. Do not
   open, change or eject those volumes yourself while the installer works.
@@ -164,7 +164,8 @@ download Google's copy. macOS 11 or later, on Apple silicon or Intel.
   the firmware step cannot read the phone.
 
 The macOS version is new: it is built and tested automatically on a Mac, with a disk image in place
-of the phone, but **nobody has run it with a real phone yet**. Keep the full backup.
+of the phone and a script in place of the person at the window, but **nobody has run it with a real
+phone yet**. Keep the full backup.
 
 ## 5. Start the installer
 

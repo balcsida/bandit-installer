@@ -2,7 +2,7 @@
 
 An installer for the unofficial **LineageOS 18.1 (Android 11)** ports to the Nokia Lumias built on the
 Qualcomm MSM8974, for **Windows, Linux and macOS**: one program, written in Rust, with a native window
-(Win32 controls on Windows, GTK 4 on Linux and, where it is installed, on macOS) and a terminal mode (`--text`). The interface is in English, with
+(Win32 controls on Windows, GTK 4 on Linux, SwiftUI on macOS) and a terminal mode (`--text`). The interface is in English, with
 Italian available in the settings or with `--lang it`.
 
 | Phone | Codename | Models | State |
@@ -154,11 +154,11 @@ the phone in its OTA metadata; it contains the phone's firmware.
 - For the window on Linux: GTK 4 (`libgtk-4-1` on Debian and Ubuntu, `gtk4` on Arch and Fedora), which
   is loaded when the installer starts. Without it, or without a display, the installer works in the
   terminal as with `--text`.
-- macOS 11 or later, Apple silicon or Intel: nothing to install. The disks are read with `diskutil`, the
-  firmware step reads NTFS with what macOS has, and no driver is needed for fastboot and adb. The window
-  needs GTK 4 (`brew install gtk4`); without it the installer works in the terminal. The program is not
-  signed by a registered Apple developer: unpack the package in a terminal (`tar -xzf`), which leaves no
-  download mark on it, or take the mark off with the command the launcher prints.
+- macOS 12 or later, Apple silicon or Intel: nothing to install, the window included (it is SwiftUI, a
+  part of the program). The disks are read with `diskutil`, the firmware step reads NTFS with what macOS
+  has, and no driver is needed for fastboot and adb. The program is not signed by a registered Apple
+  developer: unpack the package in a terminal (`tar -xzf`), which leaves no download mark on it, or take
+  the mark off with the command the launcher prints.
 
 ## Usage
 
@@ -294,7 +294,7 @@ phone.**
 | BCD writer (built in, `regfw.rs`) | a port of the pure Python writer of 0.3.x, which wrote the same keys and values as hivex on a real 1520 BCD for every plan; the port writes the same bytes as the Python one on the test hives; **not yet used on a phone** |
 | Windows disk/USB detection | run by testers on Windows with the Python installer; the port's Windows mass storage path has only been compiled and read, not run on a phone |
 | Windows and Linux windows | every page, every kind of question, Stop and both languages tried on Windows 10 and on Linux (GTK 4.14) with the simulated phone |
-| macOS | new: built for Apple silicon and Intel and tested by the CI workflow on a Mac runner, where a disk image attached as a disk stands for the phone (`tests/macos.rs`); **not yet run with a phone**, and the GTK window has not been tried on a Mac |
+| macOS | new: built for Apple silicon and Intel and tested by the CI workflow on a Mac runner. A disk image attached as a disk stands for the phone (`tests/macos.rs`), and a script goes through the SwiftUI window in the place of a person (`tests/window/`), also as root and with the packaged program; **not yet run with a phone**, and nobody has used the window by hand yet |
 
 ## Tests
 
@@ -319,7 +319,14 @@ packages.
   `--test` on a disk image (`LUMIA_TEST_DISK`, read and written with mtools, no root): model checks,
   the wrong phone, the Lumia Icon, the 930's locked Full mode. The boot chain runs on a made-up BCD,
   or on a real one with `LUMIA_TEST_BCD=<EFI/Microsoft/Boot/BCD of a phone backup>`; none is shipped;
-- `tests/bcd.rs` checks the plans and the writer on that real BCD.
+- `tests/bcd.rs` checks the plans and the writer on that real BCD;
+- `tests/macos.rs` runs the macOS back end on a disk image attached as a disk (on a Mac only; the mounts
+  as root only);
+- `tests/window/` holds what the workflow does with the window of macOS: `show.sh` starts the installer
+  with a script in the place of the person (`BANDIT_UI_SCRIPT`), which goes through the pages, runs the
+  diagnostics and opens a question, and the window saves a picture of what it shows after each. The
+  pictures are kept with the workflow run. What the installer tells the window, and what it makes of
+  the answers, is tested on every system (`src/gui/remote.rs`).
 
 `tests/docker/run-tests.sh` runs everything in a Debian container that has all those tools:
 
@@ -333,7 +340,9 @@ The same `--test` mode rehearses the mass storage steps on a copy of a real phon
 ## Layout
 
 ```text
-Cargo.toml, build.rs, bandit-installer.manifest   the crate; the Windows manifest (controls, DPI)
+Cargo.toml, build.rs, bandit-installer.manifest   the crate; the Windows manifest (controls, DPI);
+                              build.rs also compiles the Swift code on macOS
+.cargo/config.toml            the oldest macOS the program starts on
 installer.sh, installer.bat   launchers: run the program, or build it first in a source checkout
 scripts/build-release.sh      the release package for the system it runs on
 .github/workflows/            ci.yml: tests and packages on every push; release.yml: a draft release for a
@@ -346,7 +355,8 @@ src/
   core.rs      what every part shares: errors, the front end contract, progress, the kit
   i18n.rs      English and Italian
   devices.rs   the phones: models, ROM/TWRP names, payload folder, modes ready
-  gui/         the window: mod.rs (what it shows and does), win32.rs (Windows), gtk.rs (Linux, macOS)
+  gui/         the window: mod.rs (what it shows and does), win32.rs (Windows), gtk.rs (Linux),
+               swiftui.rs and remote.rs (macOS: everything goes to the Swift code as JSON)
   steps.rs     the tasks and the three modes
   android.rs   ROM and TWRP checks, lk1st fastboot, TWRP over adb, wipe, sideload
   phase2.rs    Android partitions: provisioning backup, GPT, format, provisioning
@@ -360,13 +370,15 @@ src/
   phone.rs     phone mode from USB ids, fastboot and adb
   sysdeps/     Linux, macOS and Windows specifics, and the disk image of the tests
   testkit.rs   made-up phones for the tests
+macos/         the window of macOS in SwiftUI: it draws what src/gui tells it, and is linked into the program
 payload/       BootShim (shared); bandit/ and martini/: lk1st builds, test kernels; pinned hashes
-tests/         layout, flow and mass storage tests, the macOS back end on a disk image, the fake
-               adb/fastboot, Docker runner
+tests/         layout, flow and mass storage tests, the macOS back end on a disk image, the scripts
+               that go through the window of macOS, the fake adb/fastboot, Docker runner
 ```
 
-Build from source with `cargo build --release` (Rust 1.87 or newer); `installer.sh` and
-`installer.bat` do it when the program is not there yet.
+Build from source with `cargo build --release` (Rust 1.87 or newer; on macOS also Xcode or its Command
+Line Tools, whose Swift compiler builds the window); `installer.sh` and `installer.bat` do it when the
+program is not there yet.
 
 A release: set `version` in `Cargo.toml`, commit, then push the tag `v<version>`. The release workflow
 runs the tests on the three systems, builds the three packages with `scripts/build-release.sh` and
@@ -415,7 +427,7 @@ Installer per LineageOS 18.1 (Android 11) sui Lumia MSM8974: Lumia 1520 (`bandit
 Lumia 930 (`martini`, RM-1045: build di prova; ogni passo è stato eseguito su un RM-1045, la modalità Completa resta bloccata).
 Il telefono si sceglie nella pagina di installazione o con `--device`; l'installer legge comunque il
 modello dal telefono (DPP) e si ferma se non corrisponde. Per Windows, Linux e macOS: un solo programma, con
-una finestra nativa (controlli Win32 su Windows, GTK 4 su Linux e, dove è installato, su macOS; interfaccia in inglese, italiano
+una finestra nativa (controlli Win32 su Windows, GTK 4 su Linux, SwiftUI su macOS; interfaccia in inglese, italiano
 dalle impostazioni o con `--lang it`; `--text` per il terminale). Tre modalità: **Completa** (da Windows sbloccato con WPinternals: backup,
 catena BootShim → lk1st, partizioni Android con **Windows cancellato**, ROM), **Pulita** (partizioni
 Android già presenti: dati cancellati, ROM) e **Aggiornamento** (questa ROM già installata: dati

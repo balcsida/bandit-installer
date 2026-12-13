@@ -1,0 +1,5 @@
+# The oldest macOS the program starts on: 12, which the SwiftUI window needs. rustc, the
+# linker and the Swift compiler (build.rs) all take it from here. It means nothing on the
+# other systems.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "12.0"

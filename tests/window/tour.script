@@ -1,0 +1,41 @@
+# What a person would do in the window of macOS, for the workflow (.github/workflows/build.yml).
+# The installer plays it when BANDIT_UI_SCRIPT names this file (src/gui/swiftui.rs): a line is
+# "sleep <milliseconds>" or one JSON object, which arrives as if the window had reported it.
+# {"e":"_send","m":…} hands m to the window itself: that is how it is asked for a picture of
+# what it shows, and how a question is drawn without a task that asks it.
+# @SHOTS@ is replaced with the folder for the pictures.
+
+# the install page, as the window opens
+sleep 4000
+{"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/1-install.png"}}
+{"e":"nav","page":"tools"}
+sleep 1000
+{"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/2-tools.png"}}
+{"e":"nav","page":"settings"}
+sleep 1000
+{"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/3-settings.png"}}
+
+# the diagnostics, as a click on the phone card starts them, then with the command output
+{"e":"phone"}
+sleep 15000
+{"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/4-activity.png"}}
+{"e":"details","on":true}
+sleep 1500
+{"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/5-details.png"}}
+
+# a question with every kind of item
+{"e":"_send","m":{"m":"dialog","title":"lumia-installer","items":[{"k":"heading","text":"A question with every kind of item"},{"k":"text","text":"The tasks ask with these: a paragraph that is long enough to wrap onto a second line of the card, and then some more words to be sure that it does."},{"k":"space"},{"k":"check","id":100,"text":"Start Android at power-on","checked":true,"enabled":true},{"k":"note","id":0,"text":"A note under the check box."},{"k":"space"},{"k":"text","text":"lk1st build"},{"k":"radio","id":2000,"group":2,"text":"base-7cc","checked":true,"enabled":true},{"k":"radio","id":2001,"group":2,"text":"another build  [untested]","checked":false,"enabled":true},{"k":"radio","id":2002,"group":2,"text":"not for this phone","checked":false,"enabled":false},{"k":"space"},{"k":"text","text":"Timeout"},{"k":"entry","id":102,"text":"5","number":true,"enabled":true},{"k":"link","id":1000,"text":"A choice","note":"with a line under it","enabled":true},{"k":"link","id":1001,"text":"A choice that cannot be picked","note":"","enabled":false},{"k":"space"},{"k":"text","text":"Type ERASE WINDOWS to confirm"},{"k":"entry","id":10,"text":"","number":false,"enabled":true},{"k":"note","id":11,"text":""}],"buttons":[{"id":1,"text":"Erase","enabled":false,"default":true,"cancel":false},{"id":2,"text":"Cancel","enabled":true,"default":false,"cancel":true}],"focus":10}}
+sleep 1500
+{"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/6-question.png"}}
+# what the installer changes in an open question
+{"e":"_send","m":{"m":"dialog_checks","set":[{"id":100,"on":false},{"id":2000,"on":false},{"id":2001,"on":true}]}}
+{"e":"_send","m":{"m":"dialog_note","id":11,"text":"Use capital letters: ERASE WINDOWS"}}
+{"e":"_send","m":{"m":"dialog_button","id":1,"enabled":true}}
+sleep 1000
+{"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/7-question-changed.png"}}
+{"e":"_send","m":{"m":"dialog_close"}}
+sleep 500
+{"e":"_send","m":{"m":"snapshot","path":"@SHOTS@/8-closed.png"}}
+
+# the close button of the window
+{"e":"close"}

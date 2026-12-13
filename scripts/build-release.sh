@@ -7,7 +7,8 @@
 # workflow (.github/workflows/release.yml) does that for a tag.
 #
 # The macOS program is one file for both processors (Apple silicon and Intel): both Rust
-# targets must be installed (rustup target add aarch64-apple-darwin x86_64-apple-darwin).
+# targets must be installed (rustup target add aarch64-apple-darwin x86_64-apple-darwin), and
+# the Swift compiler of Xcode or of the Command Line Tools, which compiles the window.
 #
 # Usage: scripts/build-release.sh [tree]
 #   tree   a commit or tree to package instead of HEAD (the check for uncommitted changes
@@ -50,8 +51,7 @@ if [ -n "${RELEASE_TARGET:-}" ]; then
     build --target "$RELEASE_TARGET"
     BUILT="$CARGO_TARGET_DIR/$RELEASE_TARGET/release/$EXE"
 elif [ "$SYSTEM" = macos ]; then
-    # the oldest macOS the program starts on: 11, the first one of the Apple silicon Macs
-    export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+    # (the oldest macOS the program starts on is set in .cargo/config.toml, for Rust and Swift alike)
     build --target aarch64-apple-darwin
     build --target x86_64-apple-darwin
     BUILT="$STAGE/$EXE"

@@ -1,8 +1,7 @@
-//! The window on Linux and macOS: GTK 4, told what to show by [`Front`].
+//! The window on Linux: GTK 4, told what to show by [`Front`].
 //!
 //! GTK is not linked. It is loaded when the window is wanted, so the same program starts
-//! on a system without GTK or without a desktop and works in the terminal there. A Mac has
-//! no GTK of its own: there the window is for those who installed it (`brew install gtk4`).
+//! on a system without GTK or without a desktop and works in the terminal there.
 //! Everything here runs on the thread that made the window, GTK's main loop; a task tells
 //! it that there are events through an idle call, which may come from any thread.
 
@@ -770,32 +769,17 @@ impl View for Gtk {
     }
 }
 
-/// Where GTK 4 is looked for. macOS has none of its own: Homebrew (Apple silicon, then Intel) and MacPorts bring it.
-#[cfg(target_os = "macos")]
-const LIBRARIES: [&CStr; 4] =
-    [c"libgtk-4.1.dylib", c"/opt/homebrew/lib/libgtk-4.1.dylib", c"/usr/local/lib/libgtk-4.1.dylib", c"/opt/local/lib/libgtk-4.1.dylib"];
-#[cfg(not(target_os = "macos"))]
-const LIBRARIES: [&CStr; 1] = [c"libgtk-4.so.1"];
-
 /// Loads GTK 4, or says why there is no window.
 fn load() -> Result<Api, String> {
-    // macOS has one display, and no variable that names it
-    let has_display =
-        cfg!(target_os = "macos") || ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
+    let has_display = ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
     if !has_display {
         return Err("no display".into());
     }
-    // SAFETY: the names are NUL-terminated; the library stays loaded for the life of the program.
+    // SAFETY: the name is NUL-terminated; the library stays loaded for the life of the program.
     unsafe {
-        let library = LIBRARIES
-            .iter()
-            .map(|name| libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL))
-            .find(|library| !library.is_null())
-            .unwrap_or(std::ptr::null_mut());
+        let library = libc::dlopen(c"libgtk-4.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL);
         if library.is_null() {
-            return Err(
-                if cfg!(target_os = "macos") { "GTK 4 is not installed: brew install gtk4" } else { "GTK 4 is not installed" }.into()
-            );
+            return Err("GTK 4 is not installed".into());
         }
         let api = Api::load(library)?;
         if (api.gtk_init_check)() == 0 {

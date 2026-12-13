@@ -8,7 +8,7 @@ Android installer for the Nokia Lumia 1520 (bandit) and the Nokia Lumia 930 (mar
 |---|---|
 | Windows 10/11 (64-bit) | `bandit-installer-@VERSION@-windows.zip`: nothing to install except the driver for fastboot and adb (see the guide) |
 | Linux (x86-64) | `bandit-installer-@VERSION@-linux.tar.gz`: needs util-linux and NTFS support; GTK 4 for the window |
-| macOS 11 or later (Apple silicon and Intel) | `bandit-installer-@VERSION@-macos.tar.gz`: nothing to install; GTK 4 (`brew install gtk4`) for the window, the terminal without it. Unpack it with `tar -xzf` in Terminal |
+| macOS 12 or later (Apple silicon and Intel) | `bandit-installer-@VERSION@-macos.tar.gz`: nothing to install. Unpack it with `tar -xzf` in Terminal |
 
 The packages are built from the tag `@TAG@` by the release workflow of this repository. `SHA256SUMS` lists them, and each has a build attestation: `gh attestation verify <file> --repo @REPO@`.
 

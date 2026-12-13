@@ -1,7 +1,8 @@
 //! The app window: what it shows and does, the same on every system.
 //!
-//! The window itself is native: Win32 controls on Windows (win32.rs), GTK 4 on Linux and,
-//! where it is installed, on macOS (gtk.rs). Both only know how to show a list of [`Item`]s (text, buttons, fields), a log
+//! The window itself is native: Win32 controls on Windows (win32.rs), GTK 4 on Linux (gtk.rs)
+//! and SwiftUI on macOS (swiftui.rs, which hands everything to macos/*.swift through
+//! remote.rs). They only know how to show a list of [`Item`]s (text, buttons, fields), a log
 //! and a dialog; this module decides what goes in them and what a click does.
 //!
 //! Two threads: the window's, where [`Front`] lives, and the one of the running task. A
@@ -18,8 +19,13 @@ use crate::core::{Answers, Choice, Error, Field, FieldKind, FormValue, Kind, Res
 use crate::steps::{self, Ctx};
 use crate::{devices, i18n};
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 mod gtk;
+// the build script sets `swiftui` when it has compiled the Swift code of the macOS window
+#[cfg(any(swiftui, test))]
+mod remote;
+#[cfg(swiftui)]
+mod swiftui;
 #[cfg(windows)]
 mod win32;
 
@@ -1333,7 +1339,7 @@ pub fn dialog_of(prompt: &Prompt) -> Dialog {
 
 /// What the window needs from the environment, done while the program still has one thread.
 pub fn prepare() {
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     gtk::prepare();
 }
 
@@ -1341,8 +1347,16 @@ pub fn prepare() {
 pub fn run(session: Arc<Session>, mode: Option<String>) -> std::result::Result<i32, String> {
     #[cfg(windows)]
     return win32::run(Front::new(session, mode));
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     return gtk::run(Front::new(session, mode));
+    #[cfg(swiftui)]
+    return swiftui::run(Front::new(session, mode));
+    // a macOS program built where the Swift code could not be compiled
+    #[cfg(all(target_os = "macos", not(swiftui)))]
+    {
+        let _ = (session, mode);
+        Err("this build has no window".into())
+    }
 }
 
 #[cfg(test)]

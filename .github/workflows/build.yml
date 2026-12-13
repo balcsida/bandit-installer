@@ -73,6 +73,35 @@ jobs:
           cargo run --locked --quiet --bin bandit-installer -- \
             --text --no-elevate --lang en --work "$RUNNER_TEMP/work" --action diag < /dev/null
 
+      # The window of macOS is SwiftUI, which only a Mac compiles and runs. A script takes the
+      # place of the person (BANDIT_UI_SCRIPT): it goes through the pages, runs the diagnostics
+      # and opens a question, and the window saves a picture of what it shows after each.
+      - name: The window on macOS
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --locked --bin bandit-installer
+          sh tests/window/show.sh tests/window/tour.script "$RUNNER_TEMP/window/tour" \
+            target/debug/bandit-installer --no-elevate --lang en --work "$RUNNER_TEMP/window/work"
+
+      # With a phone the installer works as root, and its window with it.
+      - name: The window of root
+        if: runner.os == 'macOS'
+        run: |
+          sh tests/window/show.sh tests/window/glance.script "$RUNNER_TEMP/window/root" \
+            sudo --preserve-env=BANDIT_UI_SCRIPT target/debug/bandit-installer --lang en --work "$RUNNER_TEMP/window/root-work"
+
+      - name: The pictures belong to the runner again
+        if: always() && runner.os == 'macOS'
+        run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/window" target || true
+
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'macOS'
+        with:
+          name: window-macOS
+          path: ${{ runner.temp }}/window
+          if-no-files-found: warn
+          retention-days: 14
+
   package:
     name: Package (${{ matrix.name }})
     strategy:
@@ -148,6 +177,25 @@ jobs:
           vtool -show-build "$exe" | grep -E "architecture|minos" || true
           # the Intel half, where this runner can run it (Rosetta)
           arch -x86_64 "$exe" --version || echo "::warning::the Intel half was not run on this runner"
+
+      # The program as it is packaged (optimised, stripped, signed) opens its window too, with
+      # each of its halves.
+      - name: The window of the packaged program
+        if: runner.os == 'macOS'
+        run: |
+          exe=$(echo try/bandit-installer-*/bandit-installer)
+          for half in arm64 x86_64; do
+            sh tests/window/show.sh tests/window/glance.script "$RUNNER_TEMP/window/$half" \
+              arch "-$half" "$exe" --no-elevate --lang en --work "$RUNNER_TEMP/window/work-$half"
+          done
+
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'macOS'
+        with:
+          name: window-macOS-package
+          path: ${{ runner.temp }}/window
+          if-no-files-found: warn
+          retention-days: 14
 
       - uses: actions/upload-artifact@v7
         with:
