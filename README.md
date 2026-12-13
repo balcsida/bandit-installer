@@ -178,6 +178,7 @@ bandit-installer.exe      :: Windows (asks for administrator rights); installer.
 | `--text --action <task>` | run one task and exit (`backup`, `chain`, `verify`, `phase2`, `boot`, `diag`…) |
 | `--work <folder>` | backups, logs and progress (default `work/` next to the installer) |
 | `--no-elevate` | do not ask for administrator/root rights (enough for Clean and Update) |
+| `--allow-untested` | for testers: also offer the modes still locked for the phone (the Full mode of the Lumia 930, which has not run end to end on one yet) |
 
 Examples: `./installer.sh --text --mode update`, `installer.bat --mode clean --lang it`.
 `--no-browser` and `--port` of the versions with a web page are accepted and ignored.

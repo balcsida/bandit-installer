@@ -418,5 +418,6 @@ Backups and firmware contain personal data and Nokia/Microsoft files: **do not p
 | `--text --action <task>` | run one task and exit (`backup`, `chain`, `verify`, `phase2`, `boot`, `diag`…) |
 | `--work <folder>` | data folder (default `work/` next to the installer) |
 | `--no-elevate` | do not ask for administrator rights (enough for Clean and Update) |
+| `--allow-untested` | for testers: also offer the modes still locked for the phone (the Full mode of the Lumia 930, which has not run end to end on one yet) |
 
 Examples: `installer.bat --mode update`, `./installer.sh --text --mode clean --lang it`.

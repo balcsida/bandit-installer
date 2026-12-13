@@ -2013,7 +2013,26 @@ pub fn mode(key: &str) -> Option<&'static Mode> {
 }
 
 pub fn mode_ready(key: &str, device: &Device) -> bool {
-    mode(key).is_some_and(|m| m.ready) && device.ready.get(key)
+    ready_for(key, device, devices::untested_allowed())
+}
+
+/// A mode can start when the installer has it and the phone is ready for it, or when the run was
+/// started with `--allow-untested`.
+fn ready_for(key: &str, device: &Device, allow_untested: bool) -> bool {
+    mode(key).is_some_and(|m| m.ready) && (device.ready.get(key) || allow_untested)
+}
+
+/// True for a mode that is offered only because of `--allow-untested`: it has not run end to end on this phone.
+pub fn mode_untested(key: &str, device: &Device) -> bool {
+    mode_ready(key, device) && !device.ready.get(key)
+}
+
+/// What the installer says about such a mode, wherever it is offered or started.
+pub fn untested_text() -> &'static str {
+    L!(
+        "Non ancora eseguita per intero su questo telefono: è una prova (--allow-untested).",
+        "Not yet run end to end on this phone: this is a test (--allow-untested)."
+    )
 }
 
 /// Menu entries for the three modes, for this phone.
@@ -2026,6 +2045,8 @@ pub fn mode_options(device: &Device) -> Vec<(&'static str, Choice)> {
             let ready = mode_ready(m.key, device);
             if !ready {
                 sub.push_str(&Lf!(" Non ancora disponibile per il {name}.", " Not available yet for the {name}."));
+            } else if mode_untested(m.key, device) {
+                sub.push_str(&format!(" {}", untested_text()));
             }
             (m.key, Choice::new(L!(m.title.0, m.title.1), sub).disabled(!ready))
         })
@@ -2045,6 +2066,9 @@ fn need_mode(ctx: &Ctx, key: &str) -> Result<()> {
             ),
             L!(" I singoli passi sono negli strumenti avanzati.", " The single steps are in the advanced tools.")
         );
+    }
+    if mode_untested(key, ctx.device) {
+        ctx.ui.warn(untested_text());
     }
     Ok(())
 }
@@ -2400,5 +2424,14 @@ mod tests {
         let options = mode_options(&devices::BANDIT);
         assert_eq!(options.iter().map(|(k, _)| *k).collect::<Vec<_>>(), ["full", "clean", "update"]);
         assert_eq!(tail("abcdef", 3), "def");
+    }
+
+    #[test]
+    fn a_locked_mode_opens_only_for_testers() {
+        // the 930's Full mode is locked; --allow-untested opens it and nothing else changes
+        assert!(!ready_for("full", &devices::MARTINI, false));
+        assert!(ready_for("full", &devices::MARTINI, true));
+        assert!(ready_for("clean", &devices::MARTINI, false) && ready_for("full", &devices::BANDIT, false));
+        assert!(!ready_for("nothing", &devices::MARTINI, true), "only the modes the installer has");
     }
 }

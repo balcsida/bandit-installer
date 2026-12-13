@@ -889,13 +889,21 @@ impl Front {
         let done_count = STEPS.iter().filter(|s| when(s).is_some()).count();
         for mode in ["full", "clean", "update"] {
             let ready = steps::mode_ready(mode, dev);
-            let state = if ready { L!("Disponibile", "Available") } else { L!("Non disponibile", "Not available") };
+            let untested = steps::mode_untested(mode, dev);
+            let state = match (ready, untested) {
+                (_, true) => L!("Di prova", "For testing"),
+                (true, _) => L!("Disponibile", "Available"),
+                _ => L!("Non disponibile", "Not available"),
+            };
             let [before, does, data] = mode_text(mode);
             items.push(Item::Space);
             items.push(Item::Heading(format!("{} — {state}", task_text(mode).0)));
             items.push(Item::Row(L!("Telefono prima", "Phone before").into(), before.into(), Tone::Plain));
             items.push(Item::Row(L!("Cosa fa", "What happens").into(), does.into(), Tone::Plain));
             items.push(Item::Row(L!("I tuoi dati", "Your data").into(), data.into(), Tone::Plain));
+            if untested {
+                items.push(Item::Status(steps::untested_text().into(), Tone::Bad));
+            }
             if ready {
                 let label = match (mode, done_count) {
                     ("full", n) if n == STEPS.len() => L!("Ripeti", "Run again"),

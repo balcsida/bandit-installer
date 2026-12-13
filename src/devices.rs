@@ -13,6 +13,19 @@
 //! A phone that reports another model than the chosen profile stops the task.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// `--allow-untested`: this run also offers the modes that are still locked for the phone, for
+/// the testers who take them through their first run. One switch for the program, as the language is.
+static ALLOW_UNTESTED: AtomicBool = AtomicBool::new(false);
+
+pub fn allow_untested(on: bool) {
+    ALLOW_UNTESTED.store(on, Ordering::Relaxed);
+}
+
+pub fn untested_allowed() -> bool {
+    ALLOW_UNTESTED.load(Ordering::Relaxed)
+}
 
 /// The install modes a phone can be ready for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

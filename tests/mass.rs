@@ -312,6 +312,19 @@ fn full_mode_locked_for_martini() {
 }
 
 #[test]
+fn full_mode_opens_for_martini_testers() {
+    let Some(lab) = LAB.as_ref() else { return };
+    let dir = lab.tmp.join("cases").join("full-martini-untested");
+    std::fs::create_dir_all(&dir).unwrap();
+    lab.disks.iter().find(|d| d.0 == "martini").unwrap().1.write(&dir.join("disk.img")).unwrap();
+    let mut cmd = command(lab, &dir, "full", Some("martini"));
+    cmd.arg("--allow-untested");
+    let (_, out) = common::run(&mut cmd, "", 900);
+    assert!(out.contains("Not yet run end to end on this phone: this is a test (--allow-untested)."), "{out}");
+    assert!(!out.contains("not available yet for the Lumia 930"), "{out}");
+}
+
+#[test]
 fn clean_mode_open_for_martini() {
     let Some(lab) = LAB.as_ref() else { return };
     run_installer(lab, "clean-martini", "clean", "martini", "", Some("martini")).silent_about("not available yet for the Lumia 930");

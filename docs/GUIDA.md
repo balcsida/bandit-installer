@@ -433,5 +433,6 @@ Backup e firmware contengono dati personali e file Nokia/Microsoft: **non pubbli
 | `--text --action <passo>` | esegue un passo ed esce (`backup`, `chain`, `verify`, `phase2`, `boot`, `diag`…) |
 | `--work <cartella>` | cartella dei dati (predefinita `work/` accanto all'installer) |
 | `--no-elevate` | non chiede i permessi di amministratore (bastano per Pulita e Aggiornamento) |
+| `--allow-untested` | per chi prova: offre anche le modalità ancora bloccate per il telefono (la Completa del Lumia 930, che non è ancora stata eseguita per intero su un 930) |
 
 Esempi: `installer.bat --mode update --lang it`, `./installer.sh --text --mode clean --lang it`.

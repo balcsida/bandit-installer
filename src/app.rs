@@ -303,6 +303,7 @@ pub struct Args {
     pub serial: Option<String>,
     pub pause_at_end: bool,
     pub test: bool,
+    pub allow_untested: bool,
 }
 
 /// What the command line asks for.
@@ -314,7 +315,7 @@ pub enum Parsed {
 }
 
 const USAGE: &str = "usage: installer [-h] [--version] [--lang {en,it}] [--device {bandit,martini}] [--work WORK] [--text]
-                 [--mode {clean,full,update}] [--action ACTION] [--no-elevate] [--rom ROM]
+                 [--mode {clean,full,update}] [--action ACTION] [--no-elevate] [--allow-untested] [--rom ROM]
                  [--rom-sha256 ROM_SHA256] [--twrp TWRP] [--phase2-recovery PHASE2_RECOVERY]
                  [--adb ADB] [--fastboot FASTBOOT] [--serial SERIAL]";
 
@@ -342,6 +343,8 @@ options:
                         start this install mode without the menu (full, clean, update)
   --action ACTION       with --text: run one task and exit ({})
   --no-elevate          do not ask for administrator/root rights
+  --allow-untested      for testers: also offer the modes still locked for the phone (the Full mode of
+                        the Lumia 930, which has not run end to end on one yet)
   --rom ROM             ROM zip (default: the lineage-18.1-*-<codename>.zip in rom/)
   --rom-sha256 ROM_SHA256
                         expected SHA-256 of the ROM zip (default: SHA256SUMS next to it)
@@ -394,13 +397,14 @@ pub fn parse_args(argv: &[String]) -> std::result::Result<Parsed, String> {
             "--serial" => args.serial = Some(value(&[])?),
             // of the web page the installer had before its own window: accepted, nothing to do
             "--port" => drop(value(&[])?),
-            "--text" | "--no-elevate" | "--pause-at-end" | "--test" | "--no-browser" if inline.is_some() => {
+            "--text" | "--no-elevate" | "--pause-at-end" | "--test" | "--no-browser" | "--allow-untested" if inline.is_some() => {
                 return Err(format!("argument {name}: ignored explicit argument"))
             }
             "--text" => args.text = true,
             "--no-elevate" => args.no_elevate = true,
             "--pause-at-end" => args.pause_at_end = true,
             "--test" => args.test = true,
+            "--allow-untested" => args.allow_untested = true,
             "--no-browser" => {}
             other => return Err(format!("unrecognized arguments: {other}")),
         }
@@ -624,6 +628,7 @@ pub fn main(argv: &[String]) -> i32 {
         }
     };
     i18n::set_lang(args.lang.as_deref().unwrap_or_else(|| i18n::detect()));
+    crate::devices::allow_untested(args.allow_untested);
     if !args.text {
         crate::gui::prepare();
     }
@@ -677,7 +682,9 @@ mod tests {
         else {
             panic!()
         };
-        assert!(a.text && a.no_elevate && a.test && !a.pause_at_end);
+        assert!(a.text && a.no_elevate && a.test && !a.pause_at_end && !a.allow_untested);
+        assert!(matches!(parse("--allow-untested"), Ok(Parsed::Run(a)) if a.allow_untested));
+        assert!(parse("--allow-untested=1").is_err());
         assert_eq!(
             (a.lang.as_deref(), a.device.as_deref(), a.mode.as_deref(), a.serial.as_deref()),
             (Some("it"), Some("martini"), Some("update"), Some("S1"))
