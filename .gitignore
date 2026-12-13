@@ -1,7 +1,6 @@
 work/
 tools/
-__pycache__/
-*.pyc
+target/
 *.log
 dist/
 rom/*

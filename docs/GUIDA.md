@@ -97,7 +97,7 @@ solo per tornare a Windows (scrittura di un FFU dalla modalità flash,
 
 | Cosa | Da dove | Dove metterlo |
 |---|---|---|
-| L'installer: `bandit-installer-<versione>-windows.zip` (con il suo Python) oppure `bandit-installer-<versione>-linux.tar.gz` | [release dell'installer](https://github.com/lumia-msm8974/bandit-installer/releases) | una cartella con abbastanza spazio libero |
+| L'installer: `bandit-installer-<versione>-windows.zip` oppure `bandit-installer-<versione>-linux.tar.gz` | [release dell'installer](https://github.com/lumia-msm8974/bandit-installer/releases) | una cartella con abbastanza spazio libero |
 | La ROM: `lineage-18.1-AAAAMMGG-UNOFFICIAL-bandit.zip` **e** `SHA256SUMS` | [release di android_device_nokia_bandit](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases) | la cartella `rom` dell'installer |
 | La TWRP: `twrp-3.7.0_9-2-bandit.img` (facoltativa: se manca la scarica l'installer) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212) | la cartella `twrp` dell'installer |
 
@@ -117,30 +117,29 @@ chiaro.
    riconosca il telefono in fastboot e in adb. In Gestione dispositivi il telefono deve comparire come
    *Android Bootloader Interface* in fastboot e *Android ADB Interface* in TWRP; se ha un triangolo
    giallo: tasto destro → *Aggiorna driver* → *Cerca nel computer* → la cartella del driver di Google.
-2. Serve **Edge** o **Chrome** (Edge fa parte di Windows): l'installer si apre in una finestra app.
+2. Per l'installer non serve altro: è un solo programma, con la sua finestra.
 3. `fastboot` e `adb` non servono in anticipo: l'installer propone di scaricare i Platform Tools di
    Google nella sua cartella `tools\`.
 
 ### Linux
 
-Installa Python 3 (3.8 o successivo), util-linux e il supporto NTFS (per il passo del firmware). Il BCD
-lo modifica l'installer da solo, non serve un pacchetto in più:
+Installa util-linux, il supporto NTFS (per il passo del firmware) e GTK 4 (per la finestra; quasi
+tutti i desktop lo hanno già). Il BCD lo modifica l'installer da solo, non serve un pacchetto in più:
 
 ```bash
-sudo pacman -S python util-linux ntfs-3g android-tools              # Arch
-sudo apt install python3 util-linux ntfs-3g adb fastboot      # Debian, Ubuntu
-sudo dnf install python3 util-linux ntfs-3g android-tools   # Fedora
+sudo pacman -S util-linux ntfs-3g android-tools gtk4              # Arch
+sudo apt install util-linux ntfs-3g adb fastboot libgtk-4-1   # Debian, Ubuntu
+sudo dnf install util-linux ntfs-3g android-tools gtk4        # Fedora
 ```
 
-Per la finestra app serve Chromium, Chrome, Brave o Edge; altrimenti si apre una scheda del browser
-predefinito, e `--text` dà un'interfaccia nel terminale. Se mancano `adb`/`fastboot` l'installer può
-scaricare la copia di Google.
+Senza GTK 4, o senza un desktop (via SSH), l'installer funziona nel terminale, come con `--text`. Se
+mancano `adb`/`fastboot` l'installer può scaricare la copia di Google.
 
 ## 5. Avviare l'installer
 
 | Sistema | Come |
 |---|---|
-| Windows | doppio clic su `installer.bat` e accetta la richiesta di amministratore |
+| Windows | doppio clic su `bandit-installer.exe` (o `installer.bat`) e accetta la richiesta di amministratore |
 | Linux | `./installer.sh` in un terminale; chiede la password con `sudo` |
 
 I permessi di amministratore (root) servono per leggere e scrivere il disco del telefono in mass
@@ -153,11 +152,10 @@ La finestra mostra:
 - **Installa**, con le tre modalità, l'avanzamento dell'installazione completa e i requisiti (adb,
   fastboot, TWRP, ROM);
 - **Strumenti avanzati**, con ogni passo da solo;
-- **Impostazioni**, per lingua (inglese o italiano), colore d'accento e cartella dati.
+- **Impostazioni**, per lingua (inglese o italiano) e cartella dati.
 
-La finestra comunica con l'installer tramite un indirizzo locale (`127.0.0.1`) mostrato nel terminale.
-Se non si apre nessuna finestra, copia quell'indirizzo in un browser. Chiudere la finestra non ferma
-l'installer: usa **Impostazioni → Esci**, oppure Ctrl+C nel terminale. Nell'interfaccia da terminale
+Chiudere la finestra, o **Impostazioni → Esci**, chiude l'installer; a un'operazione in corso viene
+prima chiesto di fermarsi, come con il pulsante **Interrompi**. Nell'interfaccia da terminale
 (`--text`) l'installer fa le stesse domande come testo.
 
 Quando l'installer chiede di **scrivere una parola** (`INSTALLA`, `CANCELLA WINDOWS`, `CANCELLA`,
@@ -431,10 +429,9 @@ Backup e firmware contengono dati personali e file Nokia/Microsoft: **non pubbli
 | `--serial <seriale>` | solo questo telefono (anche `ANDROID_SERIAL`) |
 | `--adb <percorso>`, `--fastboot <percorso>` | usa questi eseguibili |
 | `--lang en\|it` | lingua dell'interfaccia (predefinita inglese, o l'ultima scelta) |
-| `--text` | interfaccia nel terminale, per SSH o macchine senza browser |
+| `--text` | interfaccia nel terminale, per SSH o macchine senza desktop |
 | `--text --action <passo>` | esegue un passo ed esce (`backup`, `chain`, `verify`, `phase2`, `boot`, `diag`…) |
 | `--work <cartella>` | cartella dei dati (predefinita `work/` accanto all'installer) |
-| `--no-browser` | stampa solo l'indirizzo della finestra |
 | `--no-elevate` | non chiede i permessi di amministratore (bastano per Pulita e Aggiornamento) |
 
 Esempi: `installer.bat --mode update --lang it`, `./installer.sh --text --mode clean --lang it`.

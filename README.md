@@ -1,9 +1,9 @@
 # Lumia MSM8974 Android installer (bandit, martini)
 
 An installer for the unofficial **LineageOS 18.1 (Android 11)** ports to the Nokia Lumias built on the
-Qualcomm MSM8974, for **Windows and Linux**, with a desktop app window in the style of Windows 10 and a
-terminal mode (`--text`). The interface is in English, with Italian available in the settings or with
-`--lang it`.
+Qualcomm MSM8974, for **Windows and Linux**: one program, written in Rust, with a native window (Win32
+controls on Windows, GTK 4 on Linux) and a terminal mode (`--text`). The interface is in English, with
+Italian available in the settings or with `--lang it`.
 
 | Phone | Codename | Models | State |
 |---|---|---|---|
@@ -32,10 +32,10 @@ from TWRP, which it only starts in RAM. **Unofficial and experimental**: you do 
 
 | | |
 |---|---|
-| ![Advanced tools](docs/screenshots/02-advanced-tools.png) | ![Diagnostics](docs/screenshots/03-diagnostics.png) |
-| ![Boot in RAM](docs/screenshots/04-boot-in-ram.png) | |
+| ![Advanced tools](docs/screenshots/02-advanced-tools.png) | ![An update in the activity page](docs/screenshots/03-activity.png) |
+| ![Boot in RAM](docs/screenshots/04-boot-in-ram.png) | ![The install page on Linux](docs/screenshots/05-linux.png) |
 
-<sub>Screenshots taken on Linux with the phone disconnected.</sub>
+<sub>Screenshots taken on Windows 10 and on Linux (GTK 4) with the simulated phone of the tests.</sub>
 
 ## Before you start: unlock the bootloader (Windows only)
 
@@ -97,7 +97,7 @@ again, and never asks to erase Windows twice).
 ### One installer, several phones
 
 Everything that differs between the phones is in
-[`bandit_installer/devices.py`](bandit_installer/devices.py) and in the per-phone sections of
+[`src/devices.rs`](src/devices.rs) and in the per-phone sections of
 [`payload/payload.json`](payload/payload.json): model codes, ROM and TWRP names, lk1st builds and test
 kernels, which modes are ready. The rest is shared, because the phones have the same Windows Phone 8.1
 boot manager and the same Spec B partition set: BCD entry, phase 2 table, provisioning, TWRP over adb.
@@ -127,7 +127,7 @@ boot manager and the same Spec B partition set: BCD entry, phase 2 table, provis
 
 | File | Where | Where from |
 |---|---|---|
-| The installer | anywhere with a few GB free | [releases](https://github.com/lumia-msm8974/bandit-installer/releases): `bandit-installer-<version>-windows.zip` (with its own Python) or `-linux.tar.gz` |
+| The installer | anywhere with a few GB free | [releases](https://github.com/lumia-msm8974/bandit-installer/releases): `bandit-installer-<version>-windows.zip` or `-linux.tar.gz` |
 | ROM: `lineage-18.1-YYYYMMDD-UNOFFICIAL-<codename>.zip` **and** `SHA256SUMS` | `rom/` in the installer folder | Lumia 1520: [android_device_nokia_bandit releases](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases); Lumia 930: [android_device_nokia_martini releases](https://github.com/lumia-msm8974/android_device_nokia_martini/releases) |
 | TWRP: `twrp-3.7.0_9-2-bandit.img` (1520), `twrp-3.7.0_9-2-martini.img` (930) | `twrp/` in the installer folder (downloaded by the installer if missing) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212); Lumia 930: [release `twrp-martini-20261212`](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/tag/twrp-martini-20261212) |
 | Platform Tools (`adb`, `fastboot`) | `tools/` (downloaded by the installer if missing or too old) | Google |
@@ -142,16 +142,16 @@ the phone in its OTA metadata; it contains the phone's firmware.
   (needs a Windows PC), which also switches it to mass storage mode. After unlocking you may move the
   cable to a Linux PC: the phone stays in mass storage mode until it restarts.
 - Battery above 50%, a good USB cable, no USB hub.
-- **Python 3.8 or newer**, standard library only. The Windows package includes its own Python.
+- Nothing to install for the installer itself: it is one program, with the kit in `payload/` next to it.
 - **Android Platform Tools** (`fastboot`, `adb`): the installer can download Google's copy into `tools/`. An adb older than 1.0.39 (for example a 2015 `C:\adb`) does not work with TWRP, so the installer replaces it with its own copy.
 - Windows: the [Google USB driver](https://developer.android.com/studio/run/win-usb) for fastboot and
-  adb. The BCD is written by the installer's own Python writer, as on Linux (Windows' `bcdedit`
+  adb. The BCD is written by the installer's own writer, as on Linux (Windows' `bcdedit`
   only with `LUMIA_BCD_WRITER=bcdedit`).
 - Linux: `util-linux`, `ntfs3` or `ntfs-3g` for the firmware step. The BCD is written by the
-  installer itself (`regfw.py`), so no hivex package is needed; `LUMIA_BCD_WRITER=hivex` uses
-  `python3-hivex` instead, if installed.
-- For the app window: Edge or Chrome on Windows, Chromium/Chrome/Brave/Edge on Linux (otherwise the
-  default browser opens a tab).
+  installer itself (`regfw.rs`), no extra package is needed.
+- For the window on Linux: GTK 4 (`libgtk-4-1` on Debian and Ubuntu, `gtk4` on Arch and Fedora), which
+  is loaded when the installer starts. Without it, or without a display, the installer works in the
+  terminal as with `--text`.
 
 ## Usage
 
@@ -160,7 +160,7 @@ the phone in its OTA metadata; it contains the phone's firmware.
 ```
 
 ```bat
-installer.bat             :: Windows (asks for administrator rights)
+bandit-installer.exe      :: Windows (asks for administrator rights); installer.bat does the same
 ```
 
 | Option | Meaning |
@@ -174,13 +174,17 @@ installer.bat             :: Windows (asks for administrator rights)
 | `--serial <serial>` | use only this phone when more than one device is on adb/fastboot (also `ANDROID_SERIAL`) |
 | `--adb <path>`, `--fastboot <path>` | use these executables |
 | `--lang en\|it` | interface language (default: English, or the one last chosen in the settings) |
-| `--text` | terminal interface, for SSH or machines without a browser |
+| `--text` | terminal interface, for SSH or machines without a desktop |
 | `--text --action <task>` | run one task and exit (`backup`, `chain`, `verify`, `phase2`, `boot`, `diag`…) |
 | `--work <folder>` | backups, logs and progress (default `work/` next to the installer) |
-| `--no-browser` | only print the address of the app window |
 | `--no-elevate` | do not ask for administrator/root rights (enough for Clean and Update) |
 
 Examples: `./installer.sh --text --mode update`, `installer.bat --mode clean --lang it`.
+`--no-browser` and `--port` of the versions with a web page are accepted and ignored.
+
+The installer looks for `payload/`, `rom/`, `twrp/` and `tools/` in its own folder (or in the folder
+`BANDIT_ROOT` names). Closing the window ends the installer; a task that is running is asked to stop
+first, as with the **Stop** button.
 
 Everything the installer saves goes to `work/`: `backups/` (phone, EFIESP and phase 2 provisioning
 copies), `private/` (firmware), `logs/` (session logs, TWRP `recovery.log` of every install) and
@@ -212,7 +216,6 @@ USB debugging in Android (Settings → System → Developer options) and run **U
   is marked *untested* and the boot chain step says how to go back before writing it.
 - The phone model is read from the phone (DPP) and must match the chosen phone: see
   [One installer, several phones](#one-installer-several-phones).
-- The local app window is served on `127.0.0.1` only, on a random port, with a random token.
 - With more than one Android device connected the installer stops: disconnect the others or use
   `--serial`.
 
@@ -263,6 +266,12 @@ The single steps are also available on their own, for development and recovery:
 
 ## Status
 
+The installer was written in Python up to 0.3.5, and **every run on a real phone below was made with
+that Python installer**. This Rust port follows it step by step: its flow, mass storage and layout
+tests were ported and pass, and its partition table, FAT, registry hive and BCD writers produce the
+same bytes as the Python ones on the test data. **The Rust program itself has not yet been run on a
+phone.**
+
 | Part | State |
 |---|---|
 | BootShim `elf-loader-pre3` + lk1st `base-0ff` (1520) | fastboot verified on an RM-937 (2026-11-01) |
@@ -271,37 +280,40 @@ The single steps are also available on their own, for development and recovery:
 | Lumia 930 install | backup, firmware, boot chain, phase 2 and Clean on an RM-1045 on Windows Phone 8.1 (2026-11-13), Update with TWRP in RAM and `adb sideload` (2026-11-14); Full never run end to end |
 | Phase 2 sequence (GPT, format, provisioning) | run on an RM-937 with the ROM's recovery (2026-11-01); in the installer with TWRP on an RM-1045 (2026-11-13) |
 | TWRP 3.7.0_9-1 in RAM, `adb sideload` of the ROM | verified on an RM-937 (2026-11-02) |
-| Clean/Update flow of the installer | Clean on an RM-1045 (2026-11-13); Update with TWRP in RAM on an RM-1045 and an RM-937 (2026-11-14); also `tests/test_flows.py` |
-| Backup, firmware, boot chain, EFIESP restore | backup, firmware and boot chain on an RM-1045 (2026-11-13); EFIESP restore on a simulated phone only (`tests/test_mass.py`) |
+| Clean/Update flow of the installer | Clean on an RM-1045 (2026-11-13); Update with TWRP in RAM on an RM-1045 and an RM-937 (2026-11-14); also `tests/flows.rs` |
+| Backup, firmware, boot chain, EFIESP restore | backup, firmware and boot chain on an RM-1045 (2026-11-13); EFIESP restore on a simulated phone only (`tests/mass.rs`) |
 | Lumia 930 partition table | the GPT read from a real RM-1045 unlocked with WPinternals (W10M layout: `BACKUP_BS_NV` present, MainOS and Data differ from the 8.1 FFU); phase 2 layout and checks pass on it |
-| Linux BCD writer (hivex) | output byte-identical to the kit script used on the phone |
-| Linux BCD writer (pure Python, default) | same keys and values as the hivex writer on a real 1520 BCD, for every plan; hivex reads its output back; **not yet used on a phone** |
-| Windows disk/USB detection | run by testers on Windows; the BCD uses the Python writer on both systems since 0.3.2 |
+| BCD writer (built in, `regfw.rs`) | a port of the pure Python writer of 0.3.x, which wrote the same keys and values as hivex on a real 1520 BCD for every plan; the port writes the same bytes as the Python one on the test hives; **not yet used on a phone** |
+| Windows disk/USB detection | run by testers on Windows with the Python installer; the port's Windows mass storage path has only been compiled and read, not run on a phone |
+| Windows and Linux windows | every page, every kind of question, Stop and both languages tried on Windows 10 and on Linux (GTK 4.14) with the simulated phone |
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests
+cargo test
 ```
 
-Nothing talks to a real device. The tests need `sfdisk`, `mkfs.fat` and mtools.
+Nothing talks to a real device. On Linux the tests use `sfdisk`, `parted`, `mkfs.fat` and mtools; a
+test whose tools are missing (as on Windows) passes without doing anything.
 
-- `tests/test_layout.py` compares the computed partition table with what `parted` produces from the
-  Android4Lumia950 `partition.sh`, on the 1520 table and on the GPT of a real 930.
-- `tests/test_flows.py` runs the three modes in `--text` mode against a fake phone (`tests/fake/adb`,
-  `tests/fake/fastboot`) whose eMMC is a sparse disk image with the 1520's partition table.
-- `tests/test_mass.py` runs the mass storage tasks (backup, firmware, boot chain, EFIESP restore) with
+- the unit tests in `src/` cover the parsers and writers (GPT, FAT, registry hive, BCD, boot images),
+  the texts and the model of the window;
+- `tests/layout.rs` compares the computed partition table with what `parted` produces from the
+  Android4Lumia950 `partition.sh`, on the 1520 table and on the GPT of a real 930;
+- `tests/flows.rs` runs the three modes in `--text` mode against a fake phone (`tests/fake/fakephone.rs`,
+  built as a program and copied as `adb` and `fastboot`) whose eMMC is a sparse disk image with the
+  1520's partition table;
+- `tests/phone.rs` checks the detection of outdated tools and the binary reads through adb;
+- `tests/mass.rs` runs the mass storage tasks (backup, firmware, boot chain, EFIESP restore) with
   `--test` on a disk image (`LUMIA_TEST_DISK`, read and written with mtools, no root): model checks,
-  the wrong phone, the Lumia Icon, the 930's locked Full mode. The boot chain test needs a real BCD
-  (`LUMIA_TEST_BCD=<EFI/Microsoft/Boot/BCD of a phone backup>`); none is shipped.
-- `tests/test_bcd.py` checks the plans and both Linux writers on that BCD; with `python3-hivex` it also
-  compares the two writers key by key and has hivex read the pure Python output.
+  the wrong phone, the Lumia Icon, the 930's locked Full mode. The boot chain runs on a made-up BCD,
+  or on a real one with `LUMIA_TEST_BCD=<EFI/Microsoft/Boot/BCD of a phone backup>`; none is shipped;
+- `tests/bcd.rs` checks the plans and the writer on that real BCD.
 
-`tests/docker/run-tests.sh` runs everything in a Debian container that has `python3-hivex`, for the
-comparison tests:
+`tests/docker/run-tests.sh` runs everything in a Debian container that has all those tools:
 
 ```bash
-LUMIA_TEST_BCD=/path/to/BCD tests/docker/run-tests.sh -v
+LUMIA_TEST_BCD=/path/to/BCD tests/docker/run-tests.sh
 ```
 
 The same `--test` mode rehearses the mass storage steps on a copy of a real phone's full backup
@@ -310,29 +322,37 @@ The same `--test` mode rehearses the mass storage steps on a copy of a real phon
 ## Layout
 
 ```text
-installer.py, installer.sh, installer.bat   entry points
+Cargo.toml, build.rs, bandit-installer.manifest   the crate; the Windows manifest (controls, DPI)
+installer.sh, installer.bat   launchers: run the program, or build it first in a source checkout
+scripts/build-release.sh      the release package for the system it runs on
 checksums.sha256   pinned TWRP image(s)
 rom/, twrp/        where the ROM zip (+ SHA256SUMS) and the TWRP image go
-bandit_installer/
-  app.py       arguments, privileges, text interface
-  devices.py   the phones: models, ROM/TWRP names, payload folder, modes ready
-  web.py       local server and app window
-  web/         the interface (one HTML file)
-  steps.py     the tasks and the three modes
-  android.py   ROM and TWRP checks, lk1st fastboot, TWRP over adb, wipe, sideload
-  phase2.py    Android partitions: provisioning backup, GPT, format, provisioning
-  layout.py    the Android partition table (as partition.sh leaves it) and its check
-  fat.py       FAT12/16 reader and formatter (DPP, EFIESP, aboot, modem)
-  bcd.py       BCD plan, writers (pure Python, hivex, bcdedit) and checks
-  regf.py      read-only registry hive parser
-  regfw.py     registry hive writer in pure Python (the Linux BCD writer)
-  gpt.py       GPT parser (the phone's partitions are always read from its GPT)
-  images.py    BootShim ELF checks, boot image header, PIL firmware split
-  phone.py     phone mode from USB ids, fastboot and adb
-  sysdeps.py   Linux and Windows specifics
+src/
+  main.rs      the program: calls app.rs
+  app.rs       arguments, privileges, text interface
+  core.rs      what every part shares: errors, the front end contract, progress, the kit
+  i18n.rs      English and Italian
+  devices.rs   the phones: models, ROM/TWRP names, payload folder, modes ready
+  gui/         the window: mod.rs (what it shows and does), win32.rs (Windows), gtk.rs (Linux)
+  steps.rs     the tasks and the three modes
+  android.rs   ROM and TWRP checks, lk1st fastboot, TWRP over adb, wipe, sideload
+  phase2.rs    Android partitions: provisioning backup, GPT, format, provisioning
+  layout.rs    the Android partition table (as partition.sh leaves it) and its check
+  fat.rs       FAT12/16 reader and formatter (DPP, EFIESP, aboot, modem)
+  bcd.rs       BCD plan, writers (built in, bcdedit) and checks
+  regf.rs      read-only registry hive parser
+  regfw.rs     registry hive writer (the BCD writer)
+  gpt.rs       GPT parser (the phone's partitions are always read from its GPT)
+  images.rs    BootShim ELF checks, boot image header, PIL firmware split
+  phone.rs     phone mode from USB ids, fastboot and adb
+  sysdeps/     Linux and Windows specifics, and the disk image of the tests
+  testkit.rs   made-up phones for the tests
 payload/       BootShim (shared); bandit/ and martini/: lk1st builds, test kernels; pinned hashes
-tests/         layout, flow and mass storage tests, fake adb/fastboot, Docker runner
+tests/         layout, flow and mass storage tests, the fake adb/fastboot, Docker runner
 ```
+
+Build from source with `cargo build --release` (Rust 1.87 or newer); `installer.sh` and
+`installer.bat` do it when the program is not there yet.
 
 ## Credits
 
@@ -347,14 +367,14 @@ tests/         layout, flow and mass storage tests, fake adb/fastboot, Docker ru
 - **Mainline4Lumia** (Dominduchami): [lk2nd `martini-support`](https://github.com/Mainline4Lumia/lk2nd/tree/martini-support),
   the Lumia 930 lk1st device tree and its 0x7CC00000 load address.
 - **KorelisLabs**: [lumia-1520-mainline](https://github.com/KorelisLabs/lumia-1520-mainline): 1520 boot
-  chain, lk1st device tree and load address, and the PIL split format reproduced in `images.py`.
+  chain, lk1st device tree and load address, and the PIL split format reproduced in `images.rs`.
 - **René Lergner (HeathCliff)**: [WPinternals](https://github.com/ReneLergner/WPinternals), unlock and
   mass storage mode.
 - **Richard W.M. Jones (Red Hat)**: [hivex](https://libguestfs.org/hivex.3.html), the first Linux BCD
-  writer, whose way of changing a hive (`regfw.py` follows it) and output the tests compare against.
+  writer, whose way of changing a hive `regfw.rs` follows.
 - **Joachim Metz**: the regf format notes of [libregf](https://github.com/libyal/libregf)
-  (`documentation/Windows NT Registry File (REGF) format.asciidoc`), the reference for `regf.py` and
-  `regfw.py`.
+  (`documentation/Windows NT Registry File (REGF) format.asciidoc`), the reference for `regf.rs` and
+  `regfw.rs`.
 - **TeamWin**: [TWRP](https://twrp.me), the recovery the installer starts in RAM (bandit build from
   [android_device_nokia_bandit](https://github.com/lumia-msm8974/android_device_nokia_bandit/tree/twrp-9.0)).
 - **Markynose (Mark Buchok)**: [lumia930-linux](https://github.com/Markynose/lumia930-linux), the
@@ -364,8 +384,8 @@ tests/         layout, flow and mass storage tests, fake adb/fastboot, Docker ru
   the confirmation that the 950 XL partition scheme fits the 930.
 - **LineageOS** and the `oppo_msm8974` kernel the bandit kernel is based on.
 - Google for the Android Platform Tools and USB driver.
-- The **Python Software Foundation**: the Windows package includes the official
-  [embeddable Python](https://www.python.org/downloads/windows/) (PSF License), unmodified.
+- The authors of the Rust crates the program is built with: `ureq`, `zip`, `zstd`, `sha2`, `serde_json`,
+  `regex-lite`, `windows-sys`, `libc` and `embed-manifest`.
 
 ---
 
@@ -374,16 +394,16 @@ tests/         layout, flow and mass storage tests, fake adb/fastboot, Docker ru
 Installer per LineageOS 18.1 (Android 11) sui Lumia MSM8974: Lumia 1520 (`bandit`) e
 Lumia 930 (`martini`, RM-1045: build di prova; ogni passo è stato eseguito su un RM-1045, la modalità Completa resta bloccata).
 Il telefono si sceglie nella pagina di installazione o con `--device`; l'installer legge comunque il
-modello dal telefono (DPP) e si ferma se non corrisponde. Per Windows e Linux, con una finestra
-desktop in stile Windows 10 (interfaccia in inglese, italiano dalle impostazioni o con `--lang it`;
-`--text` per il terminale). Tre modalità: **Completa** (da Windows sbloccato con WPinternals: backup,
+modello dal telefono (DPP) e si ferma se non corrisponde. Per Windows e Linux: un solo programma, con
+una finestra nativa (controlli Win32 su Windows, GTK 4 su Linux; interfaccia in inglese, italiano
+dalle impostazioni o con `--lang it`; `--text` per il terminale). Tre modalità: **Completa** (da Windows sbloccato con WPinternals: backup,
 catena BootShim → lk1st, partizioni Android con **Windows cancellato**, ROM), **Pulita** (partizioni
 Android già presenti: dati cancellati, ROM) e **Aggiornamento** (questa ROM già installata: dati
 conservati). La TWRP viene solo avviata in RAM. Metti lo zip della ROM e il suo `SHA256SUMS` in `rom/`;
 la TWRP in `twrp/` (o la scarica l'installer). Pacchetti nella
 [pagina delle release](https://github.com/lumia-msm8974/bandit-installer/releases), istruzioni complete
-nella **[guida in italiano](docs/GUIDA.md)**. Avvio: `./installer.sh` su Linux, `installer.bat` su
-Windows. Il volume su all'accensione resta sempre la modalità flash per il recupero.
+nella **[guida in italiano](docs/GUIDA.md)**. Avvio: `./installer.sh` su Linux, `bandit-installer.exe`
+(o `installer.bat`) su Windows. Il volume su all'accensione resta sempre la modalità flash per il recupero.
 
 ### Prima di cominciare: sbloccare il bootloader (solo Windows)
 

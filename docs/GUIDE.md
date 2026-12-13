@@ -93,7 +93,7 @@ cable back. From the lk1st check onwards the installer only uses fastboot and ad
 
 | What | From | Put it in |
 |---|---|---|
-| The installer: `bandit-installer-<version>-windows.zip` (with its own Python) or `bandit-installer-<version>-linux.tar.gz` | [installer releases](https://github.com/lumia-msm8974/bandit-installer/releases) | a folder with enough free space |
+| The installer: `bandit-installer-<version>-windows.zip` or `bandit-installer-<version>-linux.tar.gz` | [installer releases](https://github.com/lumia-msm8974/bandit-installer/releases) | a folder with enough free space |
 | The ROM: `lineage-18.1-YYYYMMDD-UNOFFICIAL-bandit.zip` **and** `SHA256SUMS` | [android_device_nokia_bandit releases](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases) | the `rom` folder of the installer |
 | TWRP: `twrp-3.7.0_9-2-bandit.img` (optional: the installer downloads it when missing) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212) | the `twrp` folder of the installer |
 
@@ -111,30 +111,29 @@ The installer checks the ROM zip against `SHA256SUMS` and the TWRP image against
    recognises the phone in fastboot and adb. In Device Manager the phone must show as *Android
    Bootloader Interface* in fastboot and *Android ADB Interface* in TWRP; if it shows with a yellow mark,
    right click → *Update driver* → *Browse* → the folder of the Google USB driver.
-2. Have **Edge** or **Chrome** (Edge is part of Windows): the installer opens in an app window.
+2. Nothing else is needed for the installer itself: it is one program with its own window.
 3. `fastboot` and `adb` are not needed in advance: the installer offers to download Google's Platform
    Tools into its `tools\` folder.
 
 ### Linux
 
-Install Python 3 (3.8 or newer), util-linux and NTFS support (for the firmware step). The installer
-edits the BCD itself, no extra package is needed for it:
+Install util-linux, NTFS support (for the firmware step) and GTK 4 (for the window; most desktops
+already have it). The installer edits the BCD itself, no extra package is needed for it:
 
 ```bash
-sudo pacman -S python util-linux ntfs-3g android-tools              # Arch
-sudo apt install python3 util-linux ntfs-3g adb fastboot      # Debian, Ubuntu
-sudo dnf install python3 util-linux ntfs-3g android-tools   # Fedora
+sudo pacman -S util-linux ntfs-3g android-tools gtk4              # Arch
+sudo apt install util-linux ntfs-3g adb fastboot libgtk-4-1   # Debian, Ubuntu
+sudo dnf install util-linux ntfs-3g android-tools gtk4        # Fedora
 ```
 
-For the app window you need Chromium, Chrome, Brave or Edge; without them the default browser opens
-a tab, and `--text` gives a terminal interface. If `adb`/`fastboot` are missing the installer can
-download Google's copy.
+Without GTK 4, or without a desktop (over SSH), the installer works in the terminal, as with
+`--text`. If `adb`/`fastboot` are missing the installer can download Google's copy.
 
 ## 5. Start the installer
 
 | System | How |
 |---|---|
-| Windows | double-click `installer.bat` and accept the administrator prompt |
+| Windows | double-click `bandit-installer.exe` (or `installer.bat`) and accept the administrator prompt |
 | Linux | `./installer.sh` in a terminal; it asks for your password through `sudo` |
 
 Administrator (root) rights are needed to read and write the phone's disk in mass storage mode (Full).
@@ -147,12 +146,11 @@ The window shows:
 - **Install**, with the three modes, the progress of the full install and the requirements (adb,
   fastboot, TWRP, ROM);
 - **Advanced tools**, with each step on its own;
-- **Settings**, for the language (English or Italian), the accent colour and the data folder.
+- **Settings**, for the language (English or Italian) and the data folder.
 
-The window talks to the installer through a local address (`127.0.0.1`) shown in the terminal. If no
-window opens, copy that address into a browser. Closing the window does not stop the installer: use
-**Settings → Quit**, or Ctrl+C in the terminal. In the terminal interface (`--text`) the installer asks
-the same questions as text.
+Closing the window, or **Settings → Quit**, ends the installer; a task that is running is asked to
+stop first, as with the **Stop** button. In the terminal interface (`--text`) the installer asks the
+same questions as text.
 
 Whenever the installer asks you to **type a word** (`INSTALL`, `ERASE WINDOWS`, `ERASE`, `UPDATE`), it
 is about to write to the phone. Anything else stops it with nothing written.
@@ -416,10 +414,9 @@ Backups and firmware contain personal data and Nokia/Microsoft files: **do not p
 | `--serial <serial>` | only this phone (also `ANDROID_SERIAL`) |
 | `--adb <path>`, `--fastboot <path>` | use these executables |
 | `--lang en\|it` | interface language (default English, or the last one chosen) |
-| `--text` | terminal interface, for SSH or machines without a browser |
+| `--text` | terminal interface, for SSH or machines without a desktop |
 | `--text --action <task>` | run one task and exit (`backup`, `chain`, `verify`, `phase2`, `boot`, `diag`…) |
 | `--work <folder>` | data folder (default `work/` next to the installer) |
-| `--no-browser` | only print the address of the window |
 | `--no-elevate` | do not ask for administrator rights (enough for Clean and Update) |
 
 Examples: `installer.bat --mode update`, `./installer.sh --text --mode clean --lang it`.

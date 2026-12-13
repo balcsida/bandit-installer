@@ -1,0 +1,71 @@
+[package]
+name = "bandit-installer"
+version = "0.3.5"
+edition = "2021"
+rust-version = "1.87"
+description = "Android installer for the MSM8974 Nokia Lumias: 1520 (bandit) and 930 (martini). Windows and Linux."
+repository = "https://github.com/lumia-msm8974/bandit-installer"
+publish = false
+default-run = "bandit-installer"
+
+[lib]
+name = "bandit_installer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bandit-installer"
+path = "src/main.rs"
+
+# Test fake only: a simulated Lumia 1520 that stands for adb and fastboot in the flow tests.
+# Never part of a release package (scripts/build-release.sh copies bandit-installer alone).
+[[bin]]
+name = "fakephone"
+path = "tests/fake/fakephone.rs"
+test = false
+doc = false
+
+[dependencies]
+regex-lite = "0.1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+ureq = "3"
+zip = { version = "7", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zstd = { version = "0.14", features = ["zstdmt"] }
+
+# The window on Linux is GTK 4, loaded when the program starts it (dlopen): building needs
+# no GTK files, and a computer without GTK 4 still gets the terminal interface.
+[build-dependencies]
+embed-manifest = "1.5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The window on Windows is plain Win32 controls.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The libraries are optimised in development builds too: hashing and unpacking a ROM, or the
+# 29 GB disk images of the tests, would take minutes otherwise.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 2
+strip = true

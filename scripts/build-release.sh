@@ -1,46 +1,79 @@
 #!/bin/sh
-# Builds the release packages from the committed tree (HEAD):
-#   dist/bandit-installer-<version>-linux.tar.gz
-#   dist/bandit-installer-<version>-windows.zip   (with the official embeddable Python)
-#   dist/SHA256SUMS
-# Usage: scripts/build-release.sh [cache folder for the Python download]
+# Builds the release package for the system this runs on, from the committed tree (HEAD):
+#   Linux                 dist/bandit-installer-<version>-linux.tar.gz
+#   Windows (Git Bash)    dist/bandit-installer-<version>-windows.zip
+# and adds it to dist/SHA256SUMS. Run it on both systems for both packages.
+#
+# Usage: scripts/build-release.sh [tree]
+#   tree   a commit or tree to package instead of HEAD (the check for uncommitted changes
+#          is skipped then)
+# RELEASE_TARGET=<triple> cross-compiles (the Rust target and its linker must be installed),
+# for example x86_64-pc-windows-gnu on Linux.
 set -eu
 
 cd "$(dirname "$0")/.."
-PY_VERSION=3.14.10
-PY_ZIP="python-$PY_VERSION-embed-amd64.zip"
-PY_URL="https://www.python.org/ftp/python/$PY_VERSION/$PY_ZIP"
-# from python.org (also listed in the file's .spdx.json)
-PY_SHA256=90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159
-
-VERSION=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' bandit_installer/web.py)
-[ -n "$VERSION" ] || { echo "VERSION not found in bandit_installer/web.py"; exit 1; }
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+REPO=$PWD
+TREE="${1:-HEAD}"
+if [ "$TREE" = HEAD ] && [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "Commit your changes first: the packages are built from HEAD."; exit 1
 fi
 
-NAME="bandit-installer-$VERSION"
-CACHE="${1:-${XDG_CACHE_HOME:-$HOME/.cache}/bandit-installer}"
+case "${RELEASE_TARGET:-$(rustc -vV | sed -n 's/^host: //p')}" in
+    *windows*) SYSTEM=windows; EXE=bandit-installer.exe ;;
+    *linux*)   SYSTEM=linux;   EXE=bandit-installer ;;
+    *) echo "No package is made for this system."; exit 1 ;;
+esac
+
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-rm -rf dist && mkdir -p dist "$CACHE"
+mkdir -p dist
 
-# sources, with the .gitattributes line endings (installer.bat in CRLF)
-git archive --format=tar --prefix="$NAME/" HEAD | tar -x -C "$STAGE"
-rm -rf "$STAGE/$NAME/scripts" "$STAGE/$NAME/tests" "$STAGE/$NAME/.gitattributes" "$STAGE/$NAME/.gitignore"
-# rom/ and twrp/ keep only their README.txt: the ROM and TWRP are downloaded separately
+# the sources as committed, with the .gitattributes line endings (installer.bat in CRLF)
+mkdir "$STAGE/src"
+git archive --format=tar "$TREE" | tar -x -C "$STAGE/src"
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$STAGE/src/Cargo.toml" | head -n 1)
+[ -n "$VERSION" ] || { echo "version not found in Cargo.toml"; exit 1; }
+NAME="bandit-installer-$VERSION"
 
-# Linux
-tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "dist/$NAME-linux.tar.gz" "$NAME"
-
-# Windows: add the embeddable Python in python\
-if [ ! -f "$CACHE/$PY_ZIP" ]; then
-    curl -fL --proto '=https' -o "$CACHE/$PY_ZIP.part" "$PY_URL"
-    mv "$CACHE/$PY_ZIP.part" "$CACHE/$PY_ZIP"
+# the program, built from those sources; the build folder is kept in the checkout between runs
+export CARGO_TARGET_DIR="$REPO/target/package-$SYSTEM"
+if [ -n "${RELEASE_TARGET:-}" ]; then
+    (cd "$STAGE/src" && cargo build --release --locked --bin bandit-installer --target "$RELEASE_TARGET")
+    BUILT="$CARGO_TARGET_DIR/$RELEASE_TARGET/release/$EXE"
+else
+    (cd "$STAGE/src" && cargo build --release --locked --bin bandit-installer)
+    BUILT="$CARGO_TARGET_DIR/release/$EXE"
 fi
-echo "$PY_SHA256  $CACHE/$PY_ZIP" | sha256sum -c -
-mkdir "$STAGE/$NAME/python"
-python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$CACHE/$PY_ZIP" "$STAGE/$NAME/python"
-(cd "$STAGE" && zip -qrX9 "$OLDPWD/dist/$NAME-windows.zip" "$NAME")
 
-(cd dist && sha256sum "$NAME-linux.tar.gz" "$NAME-windows.zip" > SHA256SUMS && cat SHA256SUMS)
+# the package: the program, the kit, the launcher and the documents.
+# rom/ and twrp/ keep only their README.txt: the ROM and TWRP are downloaded separately
+PACK="$STAGE/$NAME"
+mkdir "$PACK"
+for item in README.md checksums.sha256 docs payload rom twrp; do
+    cp -R "$STAGE/src/$item" "$PACK/$item"
+done
+cp "$BUILT" "$PACK/$EXE"
+
+if [ "$SYSTEM" = linux ]; then
+    cp "$STAGE/src/installer.sh" "$PACK/installer.sh"
+    chmod 755 "$PACK/installer.sh" "$PACK/$EXE"
+    FILE="$NAME-linux.tar.gz"
+    tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "dist/$FILE" "$NAME"
+else
+    cp "$STAGE/src/installer.bat" "$PACK/installer.bat"
+    FILE="$NAME-windows.zip"
+    rm -f "dist/$FILE"
+    if command -v zip >/dev/null 2>&1; then
+        (cd "$STAGE" && zip -qrX9 "$REPO/dist/$FILE" "$NAME")
+    else
+        # Git Bash has no zip: Windows' own tar writes one
+        "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -c -f "$(cygpath -w "$REPO/dist/$FILE")" -C "$(cygpath -w "$STAGE")" "$NAME"
+    fi
+fi
+
+# one line per package in SHA256SUMS, also when the other system's package is already there
+cd dist
+# (Git Bash marks binary mode with an asterisk: the list has the plain form everywhere)
+{ [ -f SHA256SUMS ] && grep -v "[ *]$FILE\$" SHA256SUMS || true; sha256sum "$FILE" | sed 's/ \*/  /'; } | sort -k 2 > SHA256SUMS.new
+mv SHA256SUMS.new SHA256SUMS
+cat SHA256SUMS
