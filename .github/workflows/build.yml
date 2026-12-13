@@ -107,7 +107,8 @@ jobs:
           mkdir try
           cd try
           if [ "$RUNNER_OS" = Windows ]; then
-            unzip -q ../dist/bandit-installer-*.zip
+            # the tar of Windows reads a zip; the Git Bash of the runner has no unzip
+            "$SYSTEMROOT/System32/tar.exe" -xf ../dist/bandit-installer-*.zip
             said=$("bandit-installer-$version/bandit-installer.exe" --version)
           else
             tar -xzf ../dist/bandit-installer-*.tar.gz
