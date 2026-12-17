@@ -10,3 +10,12 @@ c3320b65bf2e5bb1821982b55fb1bad13f4474073023e7c4ddd9bcbddb42987a  twrp-3.7.0_9-2
 # TWRP 3.7.0_9-2 for martini (Lumia 930), release twrp-martini-20261212 of android_device_nokia_martini,
 # kernel lineage-18.1-martini b451950a with the simple-framebuffer device tree.
 16f867fe54c7422c0c9265793e24bafcdff8f669dac13950ffff0e7a05529d74  twrp-3.7.0_9-2-martini.img
+#
+# Google apps the installer offers to download: MindTheGapps 11.0.0 for 32-bit ARM (Android 11, both phones),
+# release MindTheGapps-11.0.0-arm-20230922_081034 of https://github.com/MindTheGapps/11.0.0-arm/releases
+# Another package in gapps/ needs no line here: it is checked against the SHA256SUMS next to it, when there is one.
+cd54071df4ccd43e1c290b57508a003d253a20f23e59bba1f3d90c5fc6ad1dd0  MindTheGapps-11.0.0-arm-20230922_081034.zip
+#
+# The same for a LineageOS 23.2 zip (Android 16): MindTheGapps 16.0.0 for 32-bit ARM,
+# release MindTheGapps-16.0.0-arm-20261023_034858 of https://github.com/MindTheGapps/16.0.0-arm/releases
+0bfd122bdd8c08f737908085878d57ca8c8ab6e4d052e3791484a5fd30cfadd3  MindTheGapps-16.0.0-arm-20261023_034746.zip

@@ -12,6 +12,7 @@
 //!     -> twrp sideload, adb sideload <ROM zip>
 //!     -> /tmp/recovery.log must say "script succeeded" / "Updater process ended with RC=0"
 //!     -> boot partition = boot.img of the zip
+//!     -> with a Google apps package: twrp sideload, adb sideload <package>, TWRP log again
 //!     -> adb reboot
 //! ```
 //!
@@ -37,16 +38,73 @@ use sha2::{Digest, Sha256};
 use crate::core::{io_at, wait, Choice, Error, Field, FieldKind, Result, Ui};
 use crate::devices::{self, Device};
 use crate::phone::Phone;
-use crate::steps::{given_path, lines, tail, typed_path, Ctx, Rom};
+use crate::steps::{gapps_zips, given_path, lines, tail, typed_path, Ctx, Gapps, Rom};
 use crate::util::{self, human_size, stamp};
 use crate::{fat, gpt, images};
 
 pub const BYNAME: &str = "/dev/block/platform/msm_sdcc.1/by-name";
 pub const DISK: &str = "/dev/block/mmcblk0";
 pub const ANDROID_PARTS: [&str; 8] = ["boot", "recovery", "system", "userdata", "cache", "persist", "modemst1", "modemst2"];
-pub const ROM_SDK: &str = "30";
 pub const CHECKSUMS: &str = "checksums.sha256";
 pub const PRODUCT_DAT: &str = "Nokia/product.dat";
+
+/// A LineageOS release of the ports, and the Google apps package the installer offers to download
+/// for it: MindTheGapps for that Android on 32-bit ARM, what both phones are. Pinned in
+/// checksums.sha256, as the TWRP images are.
+#[derive(Debug, PartialEq)]
+pub struct Release {
+    /// "18.1": what the name of the zip and ro.lineage.build.version of the system start with.
+    pub lineage: &'static str,
+    /// "11"
+    pub android: &'static str,
+    /// "30": post-sdk-level of the zip, ro.build.version.sdk of the system, version of the package.
+    pub sdk: &'static str,
+    pub gapps_name: &'static str,
+    pub gapps_page: &'static str,
+    pub gapps_url: &'static str,
+    /// Size of the download in MB, for the menu.
+    pub gapps_mb: u32,
+}
+
+/// The same versions as devices::ROM_VERSIONS. 23.2 has no release yet: a build of one's own.
+pub const RELEASES: [Release; 2] = [
+    Release {
+        lineage: "18.1",
+        android: "11",
+        sdk: "30",
+        gapps_name: "MindTheGapps-11.0.0-arm-20230922_081034.zip",
+        gapps_page: "https://github.com/MindTheGapps/11.0.0-arm/releases/tag/MindTheGapps-11.0.0-arm-20230922_081034",
+        gapps_url: "https://github.com/MindTheGapps/11.0.0-arm/releases/download/MindTheGapps-11.0.0-arm-20230922_081034/MindTheGapps-11.0.0-arm-20230922_081034.zip",
+        gapps_mb: 185,
+    },
+    Release {
+        lineage: "23.2",
+        android: "16",
+        sdk: "36",
+        gapps_name: "MindTheGapps-16.0.0-arm-20261023_034746.zip",
+        gapps_page: "https://github.com/MindTheGapps/16.0.0-arm/releases/tag/MindTheGapps-16.0.0-arm-20261023_034858",
+        gapps_url: "https://github.com/MindTheGapps/16.0.0-arm/releases/download/MindTheGapps-16.0.0-arm-20261023_034858/MindTheGapps-16.0.0-arm-20261023_034746.zip",
+        gapps_mb: 295,
+    },
+];
+
+/// The release of the first ports: what a ROM zip that does not say its SDK level is taken as.
+pub const ROM_SDK: &str = RELEASES[0].sdk;
+pub const GAPPS_NAME: &str = RELEASES[0].gapps_name;
+pub const GAPPS_PAGE: &str = RELEASES[0].gapps_page;
+pub const GAPPS_URL: &str = RELEASES[0].gapps_url;
+/// What a package's own installer keeps free on the system partition, in KiB (MindTheGapps: 10 MiB).
+const GAPPS_SPARE_KB: u64 = 10240;
+
+/// The release with this Android SDK level, if the installer knows it.
+pub fn release_for_sdk(sdk: &str) -> Option<&'static Release> {
+    RELEASES.iter().find(|r| r.sdk == sdk)
+}
+
+/// The release of the ROM zip in use; 18.1 before the zip is checked or when it does not say.
+fn rom_release(ctx: &Ctx) -> &'static Release {
+    ctx.rom.as_ref().and_then(|rom| release_for_sdk(&rom.sdk)).unwrap_or(&RELEASES[0])
+}
 
 const SUCCESS_LINES: [&str; 2] = ["script succeeded: result was [1.000000]", "Updater process ended with RC=0"];
 
@@ -347,9 +405,9 @@ fn pick_rom(ctx: &Ctx) -> Result<PathBuf> {
     let r = ctx.ui.form(
         "ROM",
         &Lf!(
-            "Nessuna ROM in {folder_text}. Scarica lineage-18.1-…-UNOFFICIAL-{codename}.zip e il suo SHA256SUMS da\n\
+            "Nessuna ROM in {folder_text}. Scarica lineage-…-UNOFFICIAL-{codename}.zip e il suo SHA256SUMS da\n\
              {releases}\ne mettili in quella cartella, oppure scrivi qui il percorso dello zip.",
-            "No ROM in {folder_text}. Download lineage-18.1-…-UNOFFICIAL-{codename}.zip and its SHA256SUMS from\n\
+            "No ROM in {folder_text}. Download lineage-…-UNOFFICIAL-{codename}.zip and its SHA256SUMS from\n\
              {releases}\nand put them in that folder, or type the path of the zip here."
         ),
         &[Field::new("path", FieldKind::Text(String::new()), L!("Percorso dello zip", "Path of the zip"), "")],
@@ -483,16 +541,267 @@ pub fn resolve_rom(ctx: &mut Ctx) -> Result<Rom> {
         abort!("{}", Lf!("{name} è per «{listed}», non per il {title}.", "{name} is for '{listed}', not for the {title}."));
     }
     let sdk = meta("post-sdk-level");
-    if !sdk.is_empty() && sdk != ROM_SDK {
+    if !sdk.is_empty() && release_for_sdk(&sdk).is_none() {
+        let known = RELEASES.iter().map(|r| format!("{} (SDK {})", r.lineage, r.sdk)).collect::<Vec<_>>().join(", ");
         ui.warn(&Lf!(
-            "La ROM è Android SDK {sdk}: installer e TWRP sono pensati per LineageOS 18.1 (SDK {ROM_SDK}).",
-            "The ROM is Android SDK {sdk}: installer and TWRP are meant for LineageOS 18.1 (SDK {ROM_SDK})."
+            "La ROM è Android SDK {sdk}: installer e TWRP sono pensati per LineageOS {known}.",
+            "The ROM is Android SDK {sdk}: installer and TWRP are meant for LineageOS {known}."
         ));
     }
-    let rom = Rom { path, name, sha256: digest, boot_size, boot_sha, build: meta("post-build") };
+    let rom = Rom { path, name, sha256: digest, boot_size, boot_sha, build: meta("post-build"), sdk };
     ctx.rom = Some(rom.clone());
     ui.ok(&Lf!("Zip installabile per {codename}; boot.img {boot_size} byte", "Flashable zip for {codename}; boot.img {boot_size} bytes"));
     Ok(rom)
+}
+
+// ---------------------------------------------------------------------------
+// files: Google apps
+// ---------------------------------------------------------------------------
+
+/// What the installer needs from inside a Google apps zip.
+#[derive(Debug, Default, PartialEq)]
+struct GappsFacts {
+    has_updater: bool,
+    /// CPU the package says it is for ("armv7l", "arm", "arm64"…), or "".
+    arch: String,
+    /// Android SDK level the package says it is for, or "".
+    sdk: String,
+    /// Bytes of the files under `system/`, as they will be on the phone.
+    system_bytes: u64,
+}
+
+/// MindTheGapps says what it is for in `build.prop` (arch, version), Open GApps in `g.prop`
+/// (ro.addon.arch, ro.addon.sdk).
+fn read_gapps_zip(path: &Path) -> std::result::Result<GappsFacts, String> {
+    let text = |e: &dyn std::fmt::Display| e.to_string();
+    let file = std::fs::File::open(path).map_err(|e| text(&e))?;
+    let mut z = zip::ZipArchive::new(file).map_err(|e| text(&e))?;
+    let mut facts = GappsFacts::default();
+    for i in 0..z.len() {
+        let entry = z.by_index(i).map_err(|e| text(&e))?;
+        if entry.name() == "META-INF/com/google/android/update-binary" {
+            facts.has_updater = true;
+        } else if entry.name().starts_with("system/") && entry.is_file() {
+            facts.system_bytes += entry.size();
+        }
+    }
+    for (file, arch, sdk) in [("build.prop", "arch", "version"), ("g.prop", "ro.addon.arch", "ro.addon.sdk")] {
+        let Ok(mut entry) = z.by_name(file) else { continue };
+        let mut data = Vec::new();
+        entry.by_ref().take(1024 * 1024).read_to_end(&mut data).map_err(|e| text(&e))?;
+        for line in String::from_utf8_lossy(&data).lines() {
+            match line.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
+                Some((k, v)) if k == arch && facts.arch.is_empty() => facts.arch = v.to_string(),
+                Some((k, v)) if k == sdk && facts.sdk.is_empty() => facts.sdk = v.to_string(),
+                _ => {}
+            }
+        }
+    }
+    Ok(facts)
+}
+
+/// True for the names of 32-bit ARM: "arm", "armv7l", "armeabi-v7a". Both phones are MSM8974.
+fn is_arm32(arch: &str) -> bool {
+    let a = arch.to_lowercase();
+    a.starts_with("arm") && !a.starts_with("arm64") && !a.starts_with("armv8")
+}
+
+/// The CPU a package for another kind of phone carries in its file name, when it has one.
+fn other_arch_in_name(name: &str) -> Option<&'static str> {
+    let n = name.to_lowercase();
+    ["arm64", "aarch64", "x86_64", "x86"].into_iter().find(|a| n.contains(a))
+}
+
+/// True when checksums.sha256 pins the package the installer can download for this release.
+fn gapps_download_pinned(root: &Path, release: &Release) -> bool {
+    pinned(root).contains_key(release.gapps_name)
+}
+
+/// Which package, if any: the zips of the gapps folder, the download, or none.
+///
+/// `offer`: ask (Full and Clean). Without it (Update) a package is only taken when it is there.
+fn pick_gapps(ctx: &Ctx, offer: bool) -> Result<Option<PathBuf>> {
+    let ui = ctx.ui.clone();
+    let folder = ctx.root.join("gapps");
+    let folder_text = util::show(&folder);
+    let zips = gapps_zips(ctx);
+    let size = |z: &PathBuf| human_size(std::fs::metadata(z).map(|m| m.len()).unwrap_or(0));
+    if !offer {
+        if zips.len() < 2 {
+            return Ok(zips.into_iter().next());
+        }
+        let mut options: Vec<Choice> = zips.iter().map(|z| Choice::new(util::base_name(z), size(z))).collect();
+        options.push(Choice::new(
+            L!("Nessuno", "None"),
+            L!("le app Google restano come sono sul telefono", "Google apps stay as they are on the phone"),
+        ));
+        let picked = ui.choose(
+            L!("Quale pacchetto di app Google?", "Which Google apps package?"),
+            &Lf!("Più zip in {folder_text}.", "More than one zip in {folder_text}."),
+            &options,
+        )?;
+        return match picked {
+            Some(i) if i < zips.len() => Ok(Some(zips[i].clone())),
+            Some(_) => Ok(None),
+            None => Err(Error::Cancelled),
+        };
+    }
+    let mut options: Vec<Choice> = zips
+        .iter()
+        .map(|z| {
+            let name = util::base_name(z);
+            Choice::new(Lf!("Installa {name}", "Install {name}"), size(z))
+        })
+        .collect();
+    let release = rom_release(ctx);
+    let (android, mb) = (release.android, release.gapps_mb);
+    let download = gapps_download_pinned(&ctx.root, release) && !zips.iter().any(|z| util::base_name(z) == release.gapps_name);
+    if download {
+        options.push(Choice::new(
+            Lf!("Scarica e installa MindTheGapps {android}.0.0", "Download and install MindTheGapps {android}.0.0"),
+            Lf!(
+                "circa {mb} MB da github.com/MindTheGapps, nella cartella {folder_text}; SHA-256 controllato",
+                "about {mb} MB from github.com/MindTheGapps, into the folder {folder_text}; SHA-256 checked"
+            ),
+        ));
+    }
+    options.push(Choice::new(
+        L!("Senza app Google", "Without Google apps"),
+        L!("solo LineageOS, come lo zip della ROM", "LineageOS alone, as in the ROM zip"),
+    ));
+    let picked = ui.choose(
+        L!("Installare le app Google?", "Install Google apps?"),
+        &Lf!(
+            "Play Store e Google Play Services non fanno parte della ROM: un pacchetto (GApps per Android {android}, ARM a 32 bit) \
+             si installa subito dopo la ROM, prima del primo avvio. Aggiungerle più tardi richiede di nuovo la modalità Pulita. \
+             Un altro pacchetto va messo in {folder_text}.",
+            "Play Store and Google Play services are not part of the ROM: a package (GApps for Android {android}, 32-bit ARM) is \
+             installed right after the ROM, before the first start. Adding them later takes the Clean mode again. \
+             Another package goes into {folder_text}."
+        ),
+        &options,
+    )?;
+    match picked {
+        Some(i) if i < zips.len() => Ok(Some(zips[i].clone())),
+        Some(i) if download && i == zips.len() => {
+            std::fs::create_dir_all(&folder).map_err(io_at(&folder))?;
+            let path = folder.join(release.gapps_name);
+            (ctx.download)(&*ui, release.gapps_url, &path)?;
+            ctx.give_back(&folder);
+            Ok(Some(path))
+        }
+        Some(_) => Ok(None),
+        None => Err(Error::Cancelled),
+    }
+}
+
+/// Finds the Google apps package, if one is wanted, and checks it. Sets ctx.gapps.
+///
+/// `offer`: the mode formats data, so Google apps can be added: ask. The Update mode does not ask,
+/// and takes `--gapps` or the zip of the gapps folder.
+pub fn resolve_gapps(ctx: &mut Ctx, offer: bool) -> Result<Option<Gapps>> {
+    let ui = ctx.ui.clone();
+    ctx.gapps = None;
+    if ctx.opts.no_gapps {
+        return Ok(None);
+    }
+    let path = match &ctx.opts.gapps {
+        Some(given) => Some(given_path(given)),
+        None => pick_gapps(ctx, offer)?,
+    };
+    let Some(path) = path else {
+        if offer {
+            ui.info(L!("Installazione senza app Google.", "Installing without Google apps."));
+        }
+        return Ok(None);
+    };
+    ui.step(L!("Controllo del pacchetto di app Google", "Checking the Google apps package"));
+    let shown = util::show(&path);
+    if !path.is_file() {
+        abort!("{}", Lf!("Pacchetto di app Google non trovato: {shown}", "Google apps package not found: {shown}"));
+    }
+    let name = util::base_name(&path);
+    let digest = sha256_progress(&*ui, &path, "GApps SHA-256")?;
+    let pins = pinned(&ctx.root);
+    if let Some(pin) = pins.iter().find(|(_, hash)| **hash == digest).map(|(pin, _)| pin) {
+        ui.ok(&Lf!("{name}: SHA-256 verificato ({pin})", "{name}: SHA-256 verified ({pin})"));
+    } else if pins.contains_key(&name) {
+        let page = RELEASES.iter().find(|r| r.gapps_name == name).map_or(GAPPS_PAGE, |r| r.gapps_page);
+        abort!(
+            "{}",
+            Lf!(
+                "{shown} non è il file atteso (SHA-256 {digest}, diverso da quello in {CHECKSUMS}). Il download è danneggiato: \
+                 cancella il file e scaricalo di nuovo ({page}).",
+                "{shown} is not the expected file (SHA-256 {digest}, not the one in {CHECKSUMS}). The download is damaged: \
+                 delete the file and download it again ({page})."
+            )
+        );
+    } else if let Some((want, source)) = find_rom_checksum(&path) {
+        let source = util::base_name(&source);
+        if want != digest {
+            abort!(
+                "{}",
+                Lf!(
+                    "{name} non corrisponde al suo checksum (zip {digest}, atteso {want} da {source}): scaricalo di nuovo.",
+                    "{name} does not match its checksum (zip {digest}, expected {want} from {source}): download it again."
+                )
+            );
+        }
+        ui.ok(&Lf!("SHA-256 corrisponde ({source})", "SHA-256 matches ({source})"));
+    } else {
+        ui.warn(&Lf!(
+            "{name}: pacchetto non verificato dall'installer (SHA-256 {digest}); confrontalo con quello della pagina di download.",
+            "{name}: a package the installer does not pin (SHA-256 {digest}); compare it with the one on its download page."
+        ));
+    }
+    let facts = match read_gapps_zip(&path) {
+        Ok(facts) => facts,
+        Err(e) => abort!("{}", Lf!("{name} non è uno zip valido: {e}", "{name} is not a valid zip file: {e}")),
+    };
+    if !facts.has_updater {
+        abort!(
+            "{}",
+            Lf!(
+                "{name} non è un pacchetto installabile dalla recovery (manca update-binary).",
+                "{name} is not a package a recovery can install (no update-binary)."
+            )
+        );
+    }
+    let title = ctx.device.title();
+    let wrong_arch = if facts.arch.is_empty() { other_arch_in_name(&name) } else { Some(facts.arch.as_str()).filter(|a| !is_arm32(a)) };
+    if let Some(arch) = wrong_arch {
+        abort!(
+            "{}",
+            Lf!(
+                "{name} è per {arch}: il {title} è ARM a 32 bit, serve un pacchetto «arm».",
+                "{name} is for {arch}: the {title} is 32-bit ARM and needs an 'arm' package."
+            )
+        );
+    }
+    let Release { lineage, android, sdk: rom_sdk, .. } = *rom_release(ctx);
+    if !facts.sdk.is_empty() && facts.sdk != rom_sdk {
+        let sdk = &facts.sdk;
+        abort!(
+            "{}",
+            Lf!(
+                "{name} è per Android SDK {sdk}: la ROM è LineageOS {lineage} (Android {android}, SDK {rom_sdk}).",
+                "{name} is for Android SDK {sdk}: the ROM is LineageOS {lineage} (Android {android}, SDK {rom_sdk})."
+            )
+        );
+    }
+    if facts.arch.is_empty() || facts.sdk.is_empty() {
+        ui.warn(&Lf!(
+            "{name} non dice per quale Android e quale processore è: deve essere per Android {android} (SDK {rom_sdk}) e ARM a 32 bit.",
+            "{name} does not say which Android and which processor it is for: it must be for Android {android} (SDK {rom_sdk}) and 32-bit ARM."
+        ));
+    } else {
+        let (arch, sdk) = (&facts.arch, &facts.sdk);
+        ui.ok(&Lf!("Pacchetto per Android SDK {sdk}, {arch}", "Package for Android SDK {sdk}, {arch}"));
+    }
+    let need_kb = Some(facts.system_bytes).filter(|n| *n > 0).map(|n| n.div_ceil(1024) + GAPPS_SPARE_KB);
+    let gapps = Gapps { path, name, sha256: digest, need_kb };
+    ctx.gapps = Some(gapps.clone());
+    Ok(Some(gapps))
 }
 
 // ---------------------------------------------------------------------------
@@ -1021,14 +1330,23 @@ pub struct Installed {
     pub sdk: String,
     pub lineage: String,
     pub device: String,
+    /// Google apps (or another package with Play services) are on the system partition.
+    pub gapps: bool,
 }
 
 pub fn installed_system(ctx: &Ctx) -> Option<Installed> {
     let mnt = "/tmp/bandit-system";
+    // LineageOS 23.2 keeps ro.lineage.build.version in the build.prop of the product partition
+    // (a folder of system on these phones); 18.1 has it in the one of system.
     let cmd = format!(
         "mkdir -p {mnt}; umount {mnt} 2>/dev/null; mount -t ext4 -o ro {BYNAME}/system {mnt} && \
          grep -h -E '^ro\\.(build\\.version\\.sdk|lineage\\.build\\.version|lineage\\.device|product\\.device)=' \
-         {mnt}/system/build.prop {mnt}/build.prop 2>/dev/null; umount {mnt} 2>/dev/null; echo bandit-props-done"
+         {mnt}/system/build.prop {mnt}/build.prop {mnt}/system/product/etc/build.prop \
+         {mnt}/system/system_ext/etc/build.prop 2>/dev/null; \
+         for f in {mnt}/system/addon.d/*gapps* {mnt}/system/product/priv-app/*GmsCore* {mnt}/system/priv-app/*GmsCore* \
+         {mnt}/system/system_ext/priv-app/*GmsCore* {mnt}/addon.d/*gapps* {mnt}/priv-app/*GmsCore*; \
+         do if [ -e \"$f\" ]; then echo bandit-gapps-found; break; fi; done; \
+         umount {mnt} 2>/dev/null; echo bandit-props-done"
     );
     let (_rc, out) = ctx.phone.adb(&["shell", &cmd], 60.0);
     if !out.contains("bandit-props-done") {
@@ -1045,29 +1363,88 @@ pub fn installed_system(ctx: &Ctx) -> Option<Installed> {
     }
     let get = |key: &str| props.get(key).cloned().unwrap_or_default();
     let device = Some(get("ro.lineage.device")).filter(|d| !d.is_empty()).unwrap_or_else(|| get("ro.product.device"));
-    Some(Installed { sdk: get("ro.build.version.sdk"), lineage: get("ro.lineage.build.version"), device })
+    Some(Installed {
+        sdk: get("ro.build.version.sdk"),
+        lineage: get("ro.lineage.build.version"),
+        device,
+        gapps: out.contains("bandit-gapps-found"),
+    })
 }
 
+/// The Update mode, in TWRP before anything is written: what is installed, and what to do about Google apps.
 pub fn check_update_target(ctx: &mut Ctx) -> Result<()> {
+    let installed = installed_system(ctx);
+    let had_gapps = installed.as_ref().is_some_and(|i| i.gapps);
+    confirm_update_target(ctx, installed)?;
+    plan_update_gapps(ctx, had_gapps)
+}
+
+/// Google apps in an update. Those on the phone are carried over by the ROM (addon.d) and written
+/// again when a package is at hand; a phone without them gets them only when the person says so.
+fn plan_update_gapps(ctx: &mut Ctx, had_gapps: bool) -> Result<()> {
+    let ui = ctx.ui.clone();
+    ctx.gapps_before = had_gapps;
+    let name = ctx.gapps.as_ref().map(|g| g.name.clone());
+    match (had_gapps, name) {
+        (true, Some(name)) => ui.info(&Lf!(
+            "Sul telefono ci sono le app Google: dopo la ROM viene installato di nuovo {name}.",
+            "The phone has Google apps: {name} is installed again after the ROM."
+        )),
+        (true, None) => ui.info(L!(
+            "Sul telefono ci sono le app Google: la ROM le conserva durante l'aggiornamento (addon.d). Lo controllo dopo.",
+            "The phone has Google apps: the ROM carries them over in the update (addon.d). Checked afterwards."
+        )),
+        (false, None) => {}
+        (false, Some(name)) => {
+            ui.warn(L!(
+                "Sul telefono non ci sono app Google. Aggiungerle a un sistema già in uso, conservando i dati, di solito non \
+                 funziona (configurazione che si blocca, Play Services che si chiudono): la strada è la modalità Pulita.",
+                "The phone has no Google apps. Adding them to a system already in use, keeping data, usually does not \
+                 work (setup that hangs, Play services that stop): the way is the Clean mode."
+            ));
+            let add = ui.confirm(
+                L!("Aggiungere comunque le app Google in questo aggiornamento?", "Add Google apps in this update anyway?"),
+                &Lf!(
+                    "Pacchetto: {name}. Niente è stato scritto: il telefono è nella TWRP. Senza, l'aggiornamento va avanti come sempre.",
+                    "Package: {name}. Nothing has been written: the phone is in TWRP. Without them the update goes on as usual."
+                ),
+                L!("aggiungi", "add them"),
+                Some(L!("aggiorna senza", "update without")),
+                None,
+                false,
+            )?;
+            if !add {
+                ctx.gapps = None;
+                ui.info(L!("Aggiornamento senza app Google.", "Updating without Google apps."));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn confirm_update_target(ctx: &mut Ctx, installed: Option<Installed>) -> Result<()> {
     let ui = ctx.ui.clone();
     let codename = ctx.device.codename;
-    match installed_system(ctx) {
-        Some(Installed { sdk, lineage, device }) => {
+    // Data is only kept safely within the release of the ROM zip: 18.1 over 18.1, 23.2 over 23.2.
+    let release = rom_release(ctx);
+    let version = release.lineage;
+    match installed {
+        Some(Installed { sdk, lineage, device, .. }) => {
             ui.info(&Lf!(
                 "Installato: LineageOS «{lineage}», Android SDK «{sdk}», dispositivo «{device}»",
                 "Installed: LineageOS '{lineage}', Android SDK '{sdk}', device '{device}'"
             ));
-            if sdk == ROM_SDK && lineage.starts_with("18.1") && ctx.device.rom_devices().contains(&device.as_str()) {
+            if sdk == release.sdk && lineage.starts_with(version) && ctx.device.rom_devices().contains(&device.as_str()) {
                 ui.ok(&Lf!(
-                    "Sul telefono c'è LineageOS 18.1 per {codename}: i dati restano.",
-                    "The phone runs LineageOS 18.1 for {codename}: data is kept."
+                    "Sul telefono c'è LineageOS {version} per {codename}: i dati restano.",
+                    "The phone runs LineageOS {version} for {codename}: data is kept."
                 ));
                 return Ok(());
             }
             ui.warn(&Lf!(
-                "Non è LineageOS 18.1 per {codename}. Aggiornare un altro sistema senza formattare i dati di solito finisce \
+                "Non è LineageOS {version} per {codename}. Aggiornare un altro sistema senza formattare i dati di solito finisce \
                  in un riavvio continuo: per quello usa la modalità Pulita.",
-                "This is not LineageOS 18.1 for {codename}. Updating another system without formatting data usually ends \
+                "This is not LineageOS {version} for {codename}. Updating another system without formatting data usually ends \
                  in a boot loop: use the Clean mode for that."
             ));
         }
@@ -1113,7 +1490,7 @@ fn rom(ctx: &Ctx) -> Result<&Rom> {
     ctx.rom.as_ref().ok_or_else(|| Error::Other("the ROM zip has not been checked yet".into()))
 }
 
-pub fn enter_sideload(ctx: &Ctx) -> Result<()> {
+pub fn enter_sideload(ctx: &Ctx, zip: &Path) -> Result<()> {
     let ui = &*ctx.ui;
     for attempt in 1..=6 {
         if attempt > 1 {
@@ -1147,7 +1524,7 @@ pub fn enter_sideload(ctx: &Ctx) -> Result<()> {
             return Ok(());
         }
     }
-    let path = util::show(&rom(ctx)?.path);
+    let path = util::show(zip);
     abort!(
         "{}",
         Lf!(
@@ -1168,19 +1545,44 @@ fn sideload_percent(piece: &str) -> Option<u64> {
     rest[..digits].parse().ok()
 }
 
+/// What goes to the phone with adb sideload.
+#[derive(Clone, Copy, PartialEq)]
+enum Sideloaded {
+    Rom,
+    Gapps,
+}
+
 /// adb sideload of the ROM; the TWRP log decides the result.
 pub fn sideload(ctx: &Ctx, log_dir: &Path) -> Result<()> {
+    let zip = rom(ctx)?.path.clone();
+    sideload_zip(ctx, Sideloaded::Rom, &zip, &log_dir.join("recovery.log"))
+}
+
+/// adb sideload of a zip TWRP installs; the TWRP log, saved as `log_file`, decides the result.
+fn sideload_zip(ctx: &Ctx, what: Sideloaded, zip: &Path, log_file: &Path) -> Result<()> {
     let ui = &*ctx.ui;
-    ui.step(L!("Installazione della ROM (adb sideload)", "Installing the ROM (adb sideload)"));
+    let is_rom = what == Sideloaded::Rom;
+    ui.step(if is_rom {
+        L!("Installazione della ROM (adb sideload)", "Installing the ROM (adb sideload)")
+    } else {
+        L!("Installazione delle app Google (adb sideload)", "Installing Google apps (adb sideload)")
+    });
     wait_twrp_commands(ctx)?;
     let before = recovery_log(ctx).len();
-    enter_sideload(ctx)?;
-    ui.info(L!(
-        "Invio della ROM: la TWRP la installa mentre arriva (alcuni minuti). Il trasferimento si ferma intorno \
-         al 47% con «Total xfer: 1.00x»: è normale, la ROM è a blocchi.",
-        "Sending the ROM: TWRP installs it while it arrives (a few minutes). The transfer stops around 47% \
-         with \"Total xfer: 1.00x\": that is normal, the ROM is block based."
-    ));
+    enter_sideload(ctx, zip)?;
+    ui.info(if is_rom {
+        L!(
+            "Invio della ROM: la TWRP la installa mentre arriva (alcuni minuti). Il trasferimento si ferma intorno \
+             al 47% con «Total xfer: 1.00x»: è normale, la ROM è a blocchi.",
+            "Sending the ROM: TWRP installs it while it arrives (a few minutes). The transfer stops around 47% \
+             with \"Total xfer: 1.00x\": that is normal, the ROM is block based."
+        )
+    } else {
+        L!(
+            "Invio del pacchetto: la TWRP lo installa sulla partizione system (alcuni minuti).",
+            "Sending the package: TWRP installs it on the system partition (a few minutes)."
+        )
+    });
     let mut last = 0u64;
     let mut on_text = |piece: &str| match sideload_percent(piece) {
         Some(pct) => {
@@ -1191,7 +1593,7 @@ pub fn sideload(ctx: &Ctx, log_dir: &Path) -> Result<()> {
         }
         None => ui.detail(&format!("  {piece}")),
     };
-    let (rc, _out) = ctx.phone.adb_stream(&["sideload", &util::show(&rom(ctx)?.path)], &mut on_text, 3600.0);
+    let (rc, _out) = ctx.phone.adb_stream(&["sideload", &util::show(zip)], &mut on_text, 3600.0);
     if rc == 124 {
         abort!(
             "{}",
@@ -1222,34 +1624,197 @@ pub fn sideload(ctx: &Ctx, log_dir: &Path) -> Result<()> {
     }
     wait_recovery(ctx, "TWRP")?;
     let log = recovery_log(ctx);
-    let file = log_dir.join("recovery.log");
-    std::fs::write(&file, String::from_utf8_lossy(&log).as_bytes()).map_err(io_at(&file))?;
+    std::fs::write(log_file, String::from_utf8_lossy(&log).as_bytes()).map_err(io_at(log_file))?;
     let new = if log.len() >= before { log_since(&log, before) } else { String::from_utf8_lossy(&log).into_owned() };
-    let shown: Vec<String> = new.lines().filter(|l| SHOW_LOG_RE.is_match(l)).map(|l| l.trim().to_string()).collect();
+    let failed = FAILURE_RE.is_match(&new);
+    let confirmed = SUCCESS_LINES.iter().any(|s| new.contains(s));
+    // a ROM says what happened in the lines the installer knows; a package's own installer says it in its
+    // own words ("Not enough space for GApps! Aborting"), so when it fails the end of the log is shown as it is
+    let shown: Vec<String> = if is_rom || (confirmed && !failed) {
+        new.lines().filter(|l| SHOW_LOG_RE.is_match(l)).map(|l| l.trim().to_string()).collect()
+    } else {
+        new.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
+    };
     if !shown.is_empty() {
-        ui.show(L!("Log della TWRP", "TWRP log"), &shown[shown.len().saturating_sub(10)..]);
+        ui.show(L!("Log della TWRP", "TWRP log"), &shown[shown.len().saturating_sub(if is_rom { 10 } else { 15 })..]);
     }
-    let folder = util::show(log_dir);
-    if FAILURE_RE.is_match(&new) {
+    let log_text = util::show(log_file);
+    if is_rom {
+        if failed {
+            abort!(
+                "{}",
+                Lf!(
+                    "La TWRP segnala che l'installazione della ROM non è riuscita. Log: {log_text}.",
+                    "TWRP reports that the ROM installation failed. Log: {log_text}."
+                )
+            );
+        }
+        if !confirmed {
+            abort!(
+                "{}",
+                Lf!(
+                    "Il log della TWRP non conferma l'installazione della ROM. Log: {log_text}.",
+                    "The TWRP log does not confirm the ROM installation. Log: {log_text}."
+                )
+            );
+        }
+        ui.ok(L!("La TWRP conferma l'installazione (script succeeded)", "TWRP confirms the installation (script succeeded)"));
+        return Ok(());
+    }
+    if failed || !confirmed {
+        let (it, en) = if failed {
+            ("La TWRP segnala che l'installazione delle app Google non è riuscita", "TWRP reports that the Google apps installation failed")
+        } else {
+            (
+                "Il log della TWRP non conferma l'installazione delle app Google",
+                "The TWRP log does not confirm the Google apps installation",
+            )
+        };
         abort!(
             "{}",
             Lf!(
-                "La TWRP segnala che l'installazione della ROM non è riuscita. Log in {folder}.",
-                "TWRP reports that the ROM installation failed. Log in {folder}."
+                "{it} (log: {log_text}). La ROM è installata e il telefono resta nella TWRP: non avviare Android, perché \
+                 aggiungere le app Google dopo il primo avvio richiede di formattare di nuovo i dati. Ripeti la stessa modalità \
+                 con un altro pacchetto, oppure senza app Google.",
+                "{en} (log: {log_text}). The ROM is installed and the phone stays in TWRP: do not start Android, because \
+                 adding Google apps after the first start means formatting data again. Run the same mode again with \
+                 another package, or without Google apps."
             )
         );
     }
-    if !SUCCESS_LINES.iter().any(|s| new.contains(s)) {
-        abort!(
-            "{}",
-            Lf!(
-                "Il log della TWRP non conferma l'installazione della ROM. Log in {folder}.",
-                "The TWRP log does not confirm the ROM installation. Log in {folder}."
-            )
-        );
-    }
-    ui.ok(L!("La TWRP conferma l'installazione (script succeeded)", "TWRP confirms the installation (script succeeded)"));
+    ui.ok(L!("La TWRP conferma l'installazione delle app Google", "TWRP confirms the Google apps installation"));
     Ok(())
+}
+
+/// (free, size) of the file system on the system partition, in KiB.
+fn system_space_kb(ctx: &Ctx) -> Option<(u64, u64)> {
+    let mnt = "/tmp/bandit-system";
+    let cmd = format!(
+        "mkdir -p {mnt}; umount {mnt} 2>/dev/null; mount -t ext4 -o ro {BYNAME}/system {mnt} && df -k {mnt}; \
+         umount {mnt} 2>/dev/null; echo bandit-space-done"
+    );
+    let (_rc, out) = ctx.phone.adb(&["shell", &cmd], 60.0);
+    if !out.contains("bandit-space-done") {
+        return None;
+    }
+    df_space_kb(&out)
+}
+
+/// (available, total) from `df -k` of one file system: the numbers before the "NN%" column.
+///
+/// busybox puts a long device name on a line of its own, so the columns are counted from the percentage.
+fn df_space_kb(out: &str) -> Option<(u64, u64)> {
+    let words: Vec<&str> = out.split_whitespace().collect();
+    let at = words.iter().rposition(|w| w.strip_suffix('%').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))?;
+    let number = |back: usize| at.checked_sub(back).and_then(|i| words[i].parse::<u64>().ok());
+    Some((number(1)?, number(3)?))
+}
+
+/// What a Google apps installer expects of the recovery, and room for its files.
+///
+/// MindTheGapps looks for the system partition in TWRP's fstab and under /dev/block/bootdevice, a
+/// name these phones' TWRP may not have: a link in /dev (in RAM) gives it. A ROM whose file
+/// system is smaller than its partition is grown to the partition, as "Resize file system" of
+/// TWRP does, when the package would not fit otherwise: MindTheGapps leaves out its large apps
+/// (the setup wizard among them) rather than say so.
+fn prepare_for_gapps(ctx: &Ctx, gapps: &Gapps) -> Result<()> {
+    let ui = &*ctx.ui;
+    wait_twrp_commands(ctx)?;
+    let platform = BYNAME.trim_end_matches("/by-name");
+    let link = format!(
+        "[ -e /dev/block/bootdevice ] || ln -s {platform} /dev/block/bootdevice; \
+         ls -d /dev/block/bootdevice/by-name/system; echo bandit-link-done"
+    );
+    let (_rc, out) = ctx.phone.adb(&["shell", &link], 30.0);
+    if !out.lines().any(|l| l.trim() == "/dev/block/bootdevice/by-name/system") {
+        ui.detail("  /dev/block/bootdevice/by-name/system: not there; the package must find the system partition in the fstab of TWRP");
+    }
+    let Some(need) = gapps.need_kb else { return Ok(()) };
+    let size = |kb: u64| human_size(kb * 1024);
+    let need_text = size(need);
+    let mut space = system_space_kb(ctx);
+    if space.is_some_and(|(free, _)| free < need) {
+        ui.info(&Lf!(
+            "Sulla partizione system mancano {need_text} liberi: estendo il file system a tutta la partizione (e2fsck, resize2fs).",
+            "The system partition has less than {need_text} free: growing its file system to the whole partition (e2fsck, resize2fs)."
+        ));
+        // never on a mounted file system: e2fsck -y would repair it under whoever mounted it
+        let grow = format!(
+            "for m in /system_root /system /mnt/system; do umount $m 2>/dev/null; done; dev=$(readlink -f {BYNAME}/system); \
+             if grep -q -e \"^$dev \" -e \"^{BYNAME}/system \" /proc/mounts; then echo bandit-system-mounted; \
+             else e2fsck -fy $dev >/dev/null 2>&1; resize2fs $dev 2>&1 | tail -n 3; fi; echo bandit-grow-done"
+        );
+        let (_rc, out) = ctx.phone.adb(&["shell", &grow], 900.0);
+        if out.contains("bandit-system-mounted") {
+            ui.warn(L!(
+                "La partizione system è montata nella TWRP: il file system resta com'è.",
+                "The system partition is mounted in TWRP: its file system is left as it is."
+            ));
+        }
+        space = system_space_kb(ctx);
+    }
+    match space {
+        Some((free, total)) if free >= need => {
+            let (free, total) = (size(free), size(total));
+            ui.ok(&Lf!(
+                "Partizione system: {free} liberi su {total}, il pacchetto ne occupa {need_text}",
+                "System partition: {free} free of {total}, the package takes {need_text}"
+            ));
+        }
+        Some((free, _)) => {
+            let free = size(free);
+            ui.warn(&Lf!(
+                "Sulla partizione system ci sono {free} liberi e il pacchetto ne occupa {need_text}: può installarsi senza \
+                 alcune app o fermarsi. Lo dice il log della TWRP.",
+                "The system partition has {free} free and the package takes {need_text}: it may install without some \
+                 of its apps, or stop. The TWRP log will tell."
+            ));
+        }
+        None => ui.warn(L!(
+            "Non riesco a leggere lo spazio libero sulla partizione system.",
+            "Could not read the free space of the system partition."
+        )),
+    }
+    Ok(())
+}
+
+/// The Google apps package, right after the ROM and before Android starts for the first time.
+fn install_gapps(ctx: &Ctx, gapps: &Gapps, log_dir: &Path) -> Result<()> {
+    let ui = &*ctx.ui;
+    ui.step(L!("App Google", "Google apps"));
+    prepare_for_gapps(ctx, gapps)?;
+    sideload_zip(ctx, Sideloaded::Gapps, &gapps.path, &log_dir.join("recovery-gapps.log"))?;
+    if installed_system(ctx).is_some_and(|i| i.gapps) {
+        ui.ok(L!("App Google presenti sulla partizione system", "Google apps are on the system partition"));
+    } else {
+        ui.warn(L!(
+            "La TWRP conferma l'installazione, ma non trovo Play Services sulla partizione system dove li cerco.",
+            "TWRP confirms the installation, but Play services are not where the installer looks for them on the system partition."
+        ));
+    }
+    ctx.state.mark("gapps", json!({"package": gapps.name, "sha256": gapps.sha256}));
+    Ok(())
+}
+
+/// An update without a package: the ROM must have carried the Google apps of the phone over.
+fn check_gapps_kept(ctx: &Ctx) -> Result<()> {
+    wait_twrp_commands(ctx)?;
+    if installed_system(ctx).is_some_and(|i| i.gapps) {
+        ctx.ui.ok(L!("Le app Google sono ancora sulla partizione system", "Google apps are still on the system partition"));
+        return Ok(());
+    }
+    let folder = util::show(&ctx.root.join("gapps"));
+    abort!(
+        "{}",
+        Lf!(
+            "La ROM è installata, ma le app Google che erano sul telefono non ci sono più: la ROM non le ha conservate. \
+             Il telefono resta nella TWRP: non avviare Android. Metti il pacchetto di app Google in {folder} (o usa --gapps) \
+             e ripeti l'Aggiornamento: l'installer chiederà se aggiungerle.",
+            "The ROM is installed, but the Google apps that were on the phone are gone: the ROM did not carry them over. \
+             The phone stays in TWRP: do not start Android. Put the Google apps package in {folder} (or pass --gapps) \
+             and run Update again: the installer will ask whether to add them."
+        )
+    )
 }
 
 pub const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -1306,7 +1871,8 @@ pub fn finish(ctx: &Ctx, clean: bool) {
     ui.ok(&format!("{}{end}", L!("Fatto. Il primo avvio richiede diversi minuti", "Done. The first start takes several minutes")));
 }
 
-/// TWRP in RAM, optional wipe, sideload, checks, reboot. Expects resolve_twrp/resolve_rom done.
+/// TWRP in RAM, optional wipe, sideload, checks, Google apps when a package was chosen, reboot.
+/// Expects resolve_twrp/resolve_rom/resolve_gapps done.
 ///
 /// before_write(ctx) runs in TWRP before anything is written (questions, checks).
 pub fn install_rom(ctx: &mut Ctx, wipe_data: bool, before_write: Option<fn(&mut Ctx) -> Result<()>>, twrp_running: bool) -> Result<()> {
@@ -1330,6 +1896,15 @@ pub fn install_rom(ctx: &mut Ctx, wipe_data: bool, before_write: Option<fn(&mut 
     let rom = rom(ctx)?;
     ctx.state.mark("rom", json!({"rom": rom.name, "sha256": rom.sha256, "wiped": wipe_data, "log": util::show(&log_dir)}));
     ctx.give_back(&log_dir);
+    match ctx.gapps.clone() {
+        Some(gapps) => {
+            let done = install_gapps(ctx, &gapps, &log_dir);
+            ctx.give_back(&log_dir);
+            done?;
+        }
+        None if ctx.gapps_before => check_gapps_kept(ctx)?,
+        None => {}
+    }
     finish(ctx, wipe_data);
     Ok(())
 }
@@ -1374,6 +1949,91 @@ mod tests {
         let names = |d: &Device| twrp_hashes(root, Some(d)).into_values().collect::<Vec<_>>();
         assert_eq!(names(&devices::BANDIT), [devices::BANDIT.twrp_name]);
         assert_eq!(names(&devices::MARTINI), [devices::MARTINI.twrp_name]);
+    }
+
+    #[test]
+    fn the_repository_pins_the_gapps_it_downloads() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for release in &RELEASES {
+            let (name, url, android) = (release.gapps_name, release.gapps_url, release.android);
+            assert!(gapps_download_pinned(root, release), "{name}");
+            assert!(is_hash(&pinned(root)[name]));
+            assert!(url.ends_with(&format!("/{name}")) && url.starts_with(&format!("https://github.com/MindTheGapps/{android}.0.0-arm/")));
+            assert!(release.gapps_page.starts_with(&format!("https://github.com/MindTheGapps/{android}.0.0-arm/releases/tag/")));
+            // the package is not a TWRP image, whatever phone is asked for
+            assert!(twrp_hashes(root, None).values().all(|twrp| twrp != name));
+            assert!(other_arch_in_name(name).is_none());
+        }
+    }
+
+    #[test]
+    fn releases_are_found_by_sdk_level() {
+        assert_eq!(RELEASES.map(|r| r.lineage), devices::ROM_VERSIONS);
+        assert_eq!(release_for_sdk("30").map(|r| r.lineage), Some("18.1"));
+        assert_eq!(release_for_sdk("36").map(|r| (r.lineage, r.android)), Some(("23.2", "16")));
+        assert_eq!(release_for_sdk("33"), None);
+        assert_eq!(release_for_sdk(""), None);
+        assert_eq!((ROM_SDK, GAPPS_NAME), (RELEASES[0].sdk, RELEASES[0].gapps_name));
+    }
+
+    #[test]
+    fn gapps_packages_for_other_phones_are_told_apart() {
+        for arch in ["arm", "armv7l", "ARMv7", "armeabi-v7a"] {
+            assert!(is_arm32(arch), "{arch}");
+        }
+        for arch in ["arm64", "armv8l", "aarch64", "x86_64", "x86", ""] {
+            assert!(!is_arm32(arch), "{arch}");
+        }
+        assert_eq!(other_arch_in_name("open_gapps-arm64-11.0-pico-20220215.zip"), Some("arm64"));
+        assert_eq!(other_arch_in_name("MindTheGapps-11.0.0-x86_64-20230922.zip"), Some("x86_64"));
+        assert_eq!(other_arch_in_name("open_gapps-arm-11.0-pico-20220215.zip"), None);
+
+        // what a package says of itself: MindTheGapps in build.prop, Open GApps in g.prop
+        let dir = util::temp_dir("bandit-gapps-test-").unwrap();
+        let zip_of = |name: &str, files: &[(&str, &[u8])]| {
+            let path = dir.join(name);
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            for (file, data) in files {
+                z.start_file(*file, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+            path
+        };
+        let updater = ("META-INF/com/google/android/update-binary", b"#!/sbin/sh\n".as_slice());
+        let mtg = zip_of(
+            "mtg.zip",
+            &[
+                updater,
+                ("build.prop", b"arch=armv7l\nversion=30\nversion_nice=11.0.0\n"),
+                ("system/a.apk", &[1; 3000]),
+                ("system/b/c.so", &[2; 100]),
+                ("toybox", &[3; 500]),
+            ],
+        );
+        assert_eq!(read_gapps_zip(&mtg), Ok(GappsFacts { has_updater: true, arch: "armv7l".into(), sdk: "30".into(), system_bytes: 3100 }));
+        let open = zip_of(
+            "open.zip",
+            &[updater, ("g.prop", b"ro.addon.type=gapps\r\nro.addon.arch=arm64\r\nro.addon.sdk=30\r\n"), ("Core/x.tar.lz", &[1; 10])],
+        );
+        assert_eq!(read_gapps_zip(&open), Ok(GappsFacts { has_updater: true, arch: "arm64".into(), sdk: "30".into(), system_bytes: 0 }));
+        let plain = zip_of("plain.zip", &[("readme.txt", b"hello")]);
+        assert_eq!(read_gapps_zip(&plain), Ok(GappsFacts::default()));
+        std::fs::write(dir.join("broken.zip"), b"not a zip").unwrap();
+        assert!(read_gapps_zip(&dir.join("broken.zip")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn free_space_is_read_from_df() {
+        // toybox: one line; busybox: the long device name on a line of its own
+        let toybox = "Filesystem     1K-blocks    Used Available Use% Mounted on\n/dev/block/mmcblk0p30   3023760 1211148   1796228  41% /tmp/bandit-system\nbandit-space-done\n";
+        assert_eq!(df_space_kb(toybox), Some((1796228, 3023760)));
+        let busybox = "Filesystem           1K-blocks      Used Available Use% Mounted on\n/dev/block/platform/msm_sdcc.1/by-name/system\n                       1515376   1497020      2356 100% /tmp/bandit-system\nbandit-space-done\n";
+        assert_eq!(df_space_kb(busybox), Some((2356, 1515376)));
+        assert_eq!(df_space_kb("mount: Invalid argument\nbandit-space-done\n"), None);
+        assert_eq!(df_space_kb("Filesystem 1K-blocks Used Available Use% Mounted on\n"), None);
+        assert_eq!(df_space_kb("12 34%"), None);
     }
 
     #[test]

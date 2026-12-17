@@ -12,7 +12,7 @@ Android installer for the Nokia Lumia 1520 (bandit) and the Nokia Lumia 930 (mar
 
 The packages are built from the tag `@TAG@` by the release workflow of this repository. `SHA256SUMS` lists them, and each has a build attestation: `gh attestation verify <file> --repo @REPO@`.
 
-The installer downloads `adb` and `fastboot` when they are missing. Put the ROM zip of your phone with its `SHA256SUMS` in `rom/`: [Lumia 1520](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/latest), [Lumia 930](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/latest). The installer downloads the TWRP when it is missing. Then follow the guide:
+The installer downloads `adb` and `fastboot` when they are missing. Put the ROM zip of your phone with its `SHA256SUMS` in `rom/`: [Lumia 1520](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/latest), [Lumia 930](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/latest). The installer downloads the TWRP when it is missing, and the Google apps (MindTheGapps, optional) when you ask for them in the Full or Clean mode. Then follow the guide:
 **[English](https://github.com/@REPO@/blob/@TAG@/docs/GUIDE.md)** ·
 **[Italiano](https://github.com/@REPO@/blob/@TAG@/docs/GUIDA.md)**.
 

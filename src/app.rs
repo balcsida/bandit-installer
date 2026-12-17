@@ -298,6 +298,8 @@ pub struct Args {
     pub rom_sha256: Option<String>,
     pub twrp: Option<PathBuf>,
     pub phase2_recovery: Option<PathBuf>,
+    pub gapps: Option<PathBuf>,
+    pub no_gapps: bool,
     pub adb: Option<PathBuf>,
     pub fastboot: Option<PathBuf>,
     pub serial: Option<String>,
@@ -316,7 +318,8 @@ pub enum Parsed {
 
 const USAGE: &str = "usage: installer [-h] [--version] [--lang {en,it}] [--device {bandit,martini}] [--work WORK] [--text]
                  [--mode {clean,full,update}] [--action ACTION] [--no-elevate] [--allow-untested] [--rom ROM]
-                 [--rom-sha256 ROM_SHA256] [--twrp TWRP] [--phase2-recovery PHASE2_RECOVERY]
+                 [--rom-sha256 ROM_SHA256] [--gapps GAPPS | --no-gapps] [--twrp TWRP]
+                 [--phase2-recovery PHASE2_RECOVERY]
                  [--adb ADB] [--fastboot FASTBOOT] [--serial SERIAL]";
 
 pub fn help() -> String {
@@ -345,9 +348,12 @@ options:
   --no-elevate          do not ask for administrator/root rights
   --allow-untested      for testers: also offer the modes still locked for the phone (the Full mode of
                         the Lumia 930, which has not run end to end on one yet)
-  --rom ROM             ROM zip (default: the lineage-18.1-*-<codename>.zip in rom/)
+  --rom ROM             ROM zip (default: the lineage-*-<codename>.zip in rom/)
   --rom-sha256 ROM_SHA256
                         expected SHA-256 of the ROM zip (default: SHA256SUMS next to it)
+  --gapps GAPPS         Google apps zip to install after the ROM (its Android, 32-bit ARM); default: the
+                        Full and Clean modes ask, and offer the zip in gapps/ or a download
+  --no-gapps            install without Google apps and without asking about them
   --twrp TWRP           TWRP image (default: the phone's one in twrp/); its SHA-256 must be in
                         checksums.sha256
   --phase2-recovery PHASE2_RECOVERY
@@ -390,6 +396,7 @@ pub fn parse_args(argv: &[String]) -> std::result::Result<Parsed, String> {
             "--action" => args.action = Some(value(&actions)?),
             "--rom" => args.rom = Some(value(&[])?.into()),
             "--rom-sha256" => args.rom_sha256 = Some(value(&[])?),
+            "--gapps" => args.gapps = Some(value(&[])?.into()),
             "--twrp" => args.twrp = Some(value(&[])?.into()),
             "--phase2-recovery" => args.phase2_recovery = Some(value(&[])?.into()),
             "--adb" => args.adb = Some(value(&[])?.into()),
@@ -397,7 +404,9 @@ pub fn parse_args(argv: &[String]) -> std::result::Result<Parsed, String> {
             "--serial" => args.serial = Some(value(&[])?),
             // of the web page the installer had before its own window: accepted, nothing to do
             "--port" => drop(value(&[])?),
-            "--text" | "--no-elevate" | "--pause-at-end" | "--test" | "--no-browser" | "--allow-untested" if inline.is_some() => {
+            "--text" | "--no-elevate" | "--pause-at-end" | "--test" | "--no-browser" | "--allow-untested" | "--no-gapps"
+                if inline.is_some() =>
+            {
                 return Err(format!("argument {name}: ignored explicit argument"))
             }
             "--text" => args.text = true,
@@ -405,9 +414,13 @@ pub fn parse_args(argv: &[String]) -> std::result::Result<Parsed, String> {
             "--pause-at-end" => args.pause_at_end = true,
             "--test" => args.test = true,
             "--allow-untested" => args.allow_untested = true,
+            "--no-gapps" => args.no_gapps = true,
             "--no-browser" => {}
             other => return Err(format!("unrecognized arguments: {other}")),
         }
+    }
+    if args.no_gapps && args.gapps.is_some() {
+        return Err("argument --no-gapps: not allowed with argument --gapps".to_string());
     }
     Ok(Parsed::Run(Box::new(args)))
 }
@@ -472,6 +485,8 @@ impl Session {
             rom_sha256: args.rom_sha256.clone(),
             twrp: args.twrp.clone(),
             phase2_recovery: args.phase2_recovery.clone(),
+            gapps: args.gapps.clone(),
+            no_gapps: args.no_gapps,
         };
         let poller = Poller::new(phone.clone(), if sysdeps::IS_WINDOWS { 3.0 } else { 1.5 });
         Ok(Session { root: root.to_path_buf(), work, logfile, system, phone, poller, state, kit, opts })
@@ -700,6 +715,10 @@ mod tests {
         assert_eq!(parse("--frobnicate").unwrap_err(), "unrecognized arguments: --frobnicate");
         assert!(matches!(parse("--action wizard"), Ok(Parsed::Run(a)) if a.action.as_deref() == Some("wizard")));
         assert!(help().contains("--phase2-recovery") && help().contains("backup, boot, chain"));
+        assert!(matches!(parse("--gapps g.zip"), Ok(Parsed::Run(a)) if a.gapps == Some(PathBuf::from("g.zip")) && !a.no_gapps));
+        assert!(matches!(parse("--no-gapps"), Ok(Parsed::Run(a)) if a.no_gapps && a.gapps.is_none()));
+        assert_eq!(parse("--no-gapps --gapps g.zip").unwrap_err(), "argument --no-gapps: not allowed with argument --gapps");
+        assert!(parse("--no-gapps=1").is_err() && help().contains("--no-gapps"));
     }
 
     #[test]

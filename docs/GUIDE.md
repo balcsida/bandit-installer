@@ -97,12 +97,31 @@ cable back. From the lk1st check onwards the installer only uses fastboot and ad
 | The installer: `bandit-installer-<version>-windows.zip`, `bandit-installer-<version>-linux.tar.gz` or `bandit-installer-<version>-macos.tar.gz` | [installer releases](https://github.com/lumia-msm8974/bandit-installer/releases) | a folder with enough free space |
 | The ROM: `lineage-18.1-YYYYMMDD-UNOFFICIAL-bandit.zip` **and** `SHA256SUMS` | [android_device_nokia_bandit releases](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases) | the `rom` folder of the installer |
 | TWRP: `twrp-3.7.0_9-2-bandit.img` (optional: the installer downloads it when missing) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212) | the `twrp` folder of the installer |
+| Google apps, if you want them: `MindTheGapps-11.0.0-arm-20230922_081034.zip` (optional: the installer downloads it when you ask for it) | [MindTheGapps 11.0.0 arm](https://github.com/MindTheGapps/11.0.0-arm/releases/tag/MindTheGapps-11.0.0-arm-20230922_081034) | the `gapps` folder of the installer |
 
 On Windows extract the whole installer zip first (right click → *Extract all*); do not start it from
 inside the zip. Keep **one** ROM zip in `rom` (with more than one the installer asks which).
 
 The installer checks the ROM zip against `SHA256SUMS` and the TWRP image against its own
 `checksums.sha256` **before touching the phone**: a damaged download stops it with a clear message.
+
+### Google apps (optional)
+
+The ROM is LineageOS alone, without Play Store and Google Play services. They come from a separate
+package ("GApps"), which has to be written **right after the ROM, before Android starts for the first
+time**. The installer does that for you:
+
+- **Full** and **Clean** ask *Install Google apps?* before they touch the phone. Choose **Download and
+  install MindTheGapps 11.0.0** (about 185 MB, kept in `gapps` for the next time), a zip you have put in
+  `gapps` yourself, or **Without Google apps**.
+- **Update** does not ask: the Google apps already on the phone stay ([section 8](#8-update)).
+- To add Google apps to a phone that was set up without them, use **Clean**: over existing data they
+  usually do not work.
+
+Another package than MindTheGapps must be for **Android 11** and **32-bit ARM** (`arm`, not `arm64`:
+the phone has a 32-bit processor); the installer refuses a package that says it is for something else.
+MindTheGapps is checked against `checksums.sha256`, another package against the `SHA256SUMS` next to
+it when there is one; without one the installer shows its SHA-256 and goes on.
 
 ## 4. Prepare the PC
 
@@ -220,7 +239,8 @@ Put the ROM zip and `SHA256SUMS` in `rom`, start the installer and click **Start
 (or run `--mode full`). The installer:
 
 1. offers Platform Tools if `adb` or `fastboot` are missing, or older than adb 1.0.39 (TWRP closes the shell of old adb with "uid error: closed");
-2. checks the TWRP image (it offers to download it if it is missing) and the ROM zip.
+2. checks the TWRP image (it offers to download it if it is missing) and the ROM zip;
+3. asks whether to install Google apps ([section 3](#google-apps-optional)), and checks the package.
 
 ### 6.3 Backup
 
@@ -288,8 +308,15 @@ TWRP by itself.
 3. **adb sideload** of the ROM. The transfer stops around **47%** with `Total xfer: 1.00x`: normal.
    TWRP installs while it receives, a few minutes.
 4. The installer reads the TWRP log (it must say `script succeeded: result was [1.000000]`), checks
-   that the boot partition matches `boot.img` of the zip, saves the log in `work/logs/rom-<date>/` and
-   restarts the phone.
+   that the boot partition matches `boot.img` of the zip and saves the log in `work/logs/rom-<date>/`.
+5. With Google apps: a second **adb sideload**, of the package. Before it the installer checks that the
+   package fits on the system partition, and grows the ROM's file system to the whole partition when it
+   does not. The TWRP log must say that the package's installer ended well (`recovery-gapps.log`, in the
+   same folder).
+6. The phone restarts.
+
+If the Google apps step fails, the ROM is already installed and the phone stays in TWRP. **Do not start
+Android**: run the same mode again, with another package or without Google apps.
 
 The **first start takes several minutes**: the LineageOS boot animation stays on screen for a while.
 Leave the phone alone until the setup wizard appears.
@@ -308,10 +335,12 @@ For a phone that already has lk1st and the Android partitions (for example after
 1. Put the ROM zip and `SHA256SUMS` in `rom`.
 2. Connect the phone: in Android with **USB debugging** on (Settings → System → Developer options;
    allow the PC when the phone asks), or already in lk1st fastboot ([section 9](#9-getting-the-phone-to-lk1st-fastboot)).
-3. Start **Clean install** (or `--mode clean`). The installer checks TWRP and the ROM, restarts the
-   phone into lk1st, starts TWRP in RAM and checks that the Android partitions are there.
+3. Start **Clean install** (or `--mode clean`). The installer checks TWRP and the ROM, asks whether to
+   install Google apps ([section 3](#google-apps-optional)), restarts the phone into lk1st, starts TWRP
+   in RAM and checks that the Android partitions are there.
 4. Type **ERASE**. TWRP formats data and wipes cache and Dalvik.
-5. The ROM is sideloaded and checked, the phone restarts. The first start takes several minutes.
+5. The ROM is sideloaded and checked, then the Google apps if you chose them, and the phone restarts.
+   The first start takes several minutes.
 
 ## 8. Update
 
@@ -325,6 +354,13 @@ For a phone that already runs this LineageOS 18.1 port. **Data is kept.**
    bandit it warns you: updating another system without formatting usually ends in a boot loop, so
    type **UPDATE** only if you know why; otherwise use Clean.
 4. The ROM is sideloaded and checked, the phone restarts.
+
+**Google apps in an update.** The ROM carries the Google apps of the phone over by itself, and the
+installer checks that they are still there before it restarts the phone. With a package in `gapps` (the
+one Clean or Full downloaded is still there) it writes them again after the ROM instead, which is what
+you want for a newer package too. If the phone has no Google apps, a package in `gapps` is installed
+only when you answer yes to *Add Google apps in this update anyway?*: over existing data they usually do
+not work, and Clean is the way.
 
 ## 9. Getting the phone to lk1st fastboot
 
@@ -365,6 +401,9 @@ safe place.
 - **Do not open the phone in a file manager or MTP tool** on the PC while the installer runs: an MTP
   client makes adb lose the phone in TWRP. Copy files with `adb push`/`adb pull`, or once Android runs.
 - TWRP is only started in RAM; it is not installed on the phone.
+- The Google apps step is new and **has not run on a real phone yet**: the installer's part of it was
+  tried on the simulated phone of the tests only. MindTheGapps' own installer decides whether the package
+  fits; the installer reads its result from the TWRP log.
 - The first start takes several minutes, more after Clean or Full.
 - Phase 2 with TWRP ran on a real Lumia 930 (2026-11-13); on the 1520 the same sequence ran with the
   ROM's recovery (2026-11-01). If TWRP lacks a tool the installer stops before writing anything; the
@@ -386,6 +425,9 @@ safe place.
 | macOS: "bandit-installer" cannot be opened, the developer cannot be verified | The folder still has the download mark of macOS: see [Prepare the PC](#4-prepare-the-pc), macOS. |
 | TWRP shows on the phone but the installer keeps waiting | Close any MTP or file manager window on the PC; unplug and plug the cable. |
 | "TWRP reports that the ROM installation failed" | Look at `work/logs/rom-<date>/recovery.log`; run the installer again. |
+| "TWRP reports that the Google apps installation failed" | The installer shows the last lines of the package's own installer; all of it is in `work/logs/rom-<date>/recovery-gapps.log`. The ROM is installed: do not start Android, run the same mode again with another package or without Google apps. |
+| "is for arm64", "is for Android SDK …" (Google apps) | The package is for another kind of phone or another Android: take one for Android 11 and `arm`, or let the installer download MindTheGapps. |
+| "the Google apps that were on the phone are gone" (Update) | This ROM build did not carry them over. Do not start Android: put the package in `gapps`, run Update again and answer yes when it asks whether to add them. |
 | After a restart with the cable connected the phone stays on the **battery screen** and Android does not start | Unplug the cable and press only the power key: it starts normally. It happened with a nearly full battery, with the TWRP of installers before 0.3.5 and ROM builds before 2026-12-04: update both. |
 | Phone ends in **Qualcomm 9008** | Hold power + volume down for 10 s, then volume up at power-on (flash mode) and ask for help with the logs. |
 | **Two different reads** during the backup | Unstable cable or port: change them and run the backup again. |
@@ -440,9 +482,10 @@ enough: it puts back the original BCD and files.
 |---|---|
 | `rom/` | the ROM zip and its `SHA256SUMS` |
 | `twrp/` | the TWRP image |
+| `gapps/` | the Google apps package, if you want one (the installer's download goes here) |
 | `work/backups/` | phone, EFIESP and phase 2 backups (provisioning partitions, GPT before and after) |
 | `work/private/` | firmware extracted from Windows |
-| `work/logs/` | session logs, lk1st logs, TWRP `recovery.log` of every ROM install |
+| `work/logs/` | session logs, lk1st logs, TWRP `recovery.log` (and `recovery-gapps.log`) of every ROM install |
 | `work/state.json` | progress, language and colour |
 
 Backups and firmware contain personal data and Nokia/Microsoft files: **do not publish them**.
@@ -451,6 +494,8 @@ Backups and firmware contain personal data and Nokia/Microsoft files: **do not p
 |---|---|
 | `--mode full\|clean\|update` | start that mode without the menu |
 | `--rom <zip>`, `--rom-sha256 <hash>` | ROM zip and its expected SHA-256 (default: `rom/` and `SHA256SUMS`) |
+| `--gapps <zip>` | Google apps package to install after the ROM (default: Full and Clean ask; Update takes the zip in `gapps/`) |
+| `--no-gapps` | no Google apps, and no question about them |
 | `--twrp <img>` | TWRP image; it must be listed in `checksums.sha256` |
 | `--phase2-recovery <img>` | advanced: another recovery for phase 2 |
 | `--serial <serial>` | only this phone (also `ANDROID_SERIAL`) |

@@ -31,6 +31,10 @@ pub struct Opts {
     pub rom_sha256: Option<String>,
     pub twrp: Option<PathBuf>,
     pub phase2_recovery: Option<PathBuf>,
+    /// `--gapps`: the Google apps package to install after the ROM.
+    pub gapps: Option<PathBuf>,
+    /// `--no-gapps`: no Google apps, and no question about them.
+    pub no_gapps: bool,
 }
 
 /// Codename in use: --device, else the one chosen last (saved in state.json), else bandit.
@@ -48,12 +52,28 @@ pub struct Rom {
     pub boot_size: u64,
     pub boot_sha: String,
     pub build: String,
+    /// Android SDK level the zip says it installs (post-sdk-level), or "".
+    pub sdk: String,
+}
+
+/// The Google apps package in use, once checked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gapps {
+    pub path: PathBuf,
+    pub name: String,
+    pub sha256: String,
+    /// What its files take on the system partition, in KiB, when the zip holds them as they are.
+    pub need_kb: Option<u64>,
 }
 
 pub struct Ctx {
     pub root: PathBuf,
     pub opts: Opts,
     pub rom: Option<Rom>,
+    /// Google apps to install after the ROM; `None` for an install without them.
+    pub gapps: Option<Gapps>,
+    /// The Update mode: Google apps were on the phone before the ROM was written.
+    pub gapps_before: bool,
     pub twrp: Option<PathBuf>,
     pub work: PathBuf,
     pub system: Arc<dyn System>,
@@ -92,6 +112,8 @@ impl Ctx {
             root: root.to_path_buf(),
             opts,
             rom: None,
+            gapps: None,
+            gapps_before: false,
             twrp: None,
             work: work.to_path_buf(),
             system,
@@ -386,6 +408,20 @@ pub fn rom_zips(ctx: &Ctx) -> Vec<PathBuf> {
     zips
 }
 
+/// The zips in the gapps folder, sorted.
+pub fn gapps_zips(ctx: &Ctx) -> Vec<PathBuf> {
+    let folder = ctx.root.join("gapps");
+    let mut zips: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().to_lowercase().ends_with(".zip") && e.path().is_file())
+        .map(|e| e.path())
+        .collect();
+    zips.sort();
+    zips
+}
+
 /// [(name, ok, hint)] for the home page.
 pub fn requirements(ctx: &Ctx) -> Vec<(String, bool, String)> {
     let mut out = Vec::new();
@@ -430,6 +466,23 @@ pub fn requirements(ctx: &Ctx) -> Vec<(String, bool, String)> {
         roms.iter().map(|r| util::base_name(r)).collect::<Vec<_>>().join(", ")
     };
     out.push(("ROM".to_string(), !roms.is_empty(), hint));
+    // optional: the row tells where a package goes, and is never a missing requirement
+    let gapps = match &ctx.opts.gapps {
+        Some(zip) => vec![zip.clone()],
+        None => gapps_zips(ctx),
+    };
+    let hint = if ctx.opts.no_gapps {
+        L!("senza (--no-gapps)", "none (--no-gapps)").to_string()
+    } else if gapps.is_empty() {
+        L!(
+            "facoltative: l'installer le propone nelle modalità Completa e Pulita",
+            "optional: the installer offers them in the Full and Clean modes"
+        )
+        .to_string()
+    } else {
+        gapps.iter().map(|g| util::base_name(g)).collect::<Vec<_>>().join(", ")
+    };
+    out.push((L!("App Google", "Google apps").to_string(), true, hint));
     let admin = ctx.system.is_admin();
     out.push((
         L!("amministratore", "administrator").to_string(),
@@ -2019,9 +2072,9 @@ pub static MODES: [Mode; 3] = [
         ),
         does: (
             "backup, firmware da Windows, BootShim + lk1st su EFIESP, verifica di lk1st, partizioni Android \
-             (Windows cancellato), TWRP in RAM, formattazione dei dati, ROM",
+             (Windows cancellato), TWRP in RAM, formattazione dei dati, ROM, app Google (facoltative)",
             "backup, firmware from Windows, BootShim + lk1st on EFIESP, lk1st check, Android partitions \
-             (Windows erased), TWRP in RAM, format data, ROM",
+             (Windows erased), TWRP in RAM, format data, ROM, Google apps (optional)",
         ),
         data: (
             "Windows e tutti i suoi dati cancellati (prima un backup sul PC)",
@@ -2033,7 +2086,10 @@ pub static MODES: [Mode; 3] = [
         key: "clean",
         title: ("Pulita", "Clean"),
         before: ("lk1st e partizioni Android già presenti", "lk1st and Android partitions already in place"),
-        does: ("TWRP in RAM, formattazione dei dati, ROM", "TWRP in RAM, format data, ROM"),
+        does: (
+            "TWRP in RAM, formattazione dei dati, ROM, app Google (facoltative)",
+            "TWRP in RAM, format data, ROM, Google apps (optional)",
+        ),
         data: ("tutti i dati Android cancellati, memoria interna compresa", "all Android data erased, internal storage included"),
         ready: PHASE2_READY,
     },
@@ -2041,7 +2097,7 @@ pub static MODES: [Mode; 3] = [
         key: "update",
         title: ("Aggiornamento", "Update"),
         before: ("questa ROM già installata", "this ROM already installed"),
-        does: ("TWRP in RAM, ROM", "TWRP in RAM, ROM"),
+        does: ("TWRP in RAM, ROM; le app Google già sul telefono restano", "TWRP in RAM, ROM; the Google apps already on the phone stay"),
         data: ("conservati", "kept"),
         ready: PHASE2_READY,
     },
@@ -2148,10 +2204,14 @@ fn need_tools(ctx: &mut Ctx) -> Result<()> {
     Ok(())
 }
 
-/// TWRP and ROM are checked before anything touches the phone.
-fn resolve_files(ctx: &mut Ctx) -> Result<()> {
+/// TWRP, the ROM and the Google apps package are checked before anything touches the phone.
+///
+/// `offer_gapps`: the modes that format data ask whether to install Google apps; the Update mode
+/// only takes a package that is already there.
+fn resolve_files(ctx: &mut Ctx, offer_gapps: bool) -> Result<()> {
     android::resolve_twrp(ctx)?;
     android::resolve_rom(ctx)?;
+    android::resolve_gapps(ctx, offer_gapps)?;
     Ok(())
 }
 
@@ -2261,7 +2321,7 @@ pub fn act_full(ctx: &mut Ctx) -> Result<()> {
         select_disk(ctx, false)?;
         ui.ok(L!("Preparazione fatta: telefono sbloccato e in mass storage", "Preparation done: phone unlocked and in mass storage"));
     }
-    resolve_files(ctx)?;
+    resolve_files(ctx, true)?;
     if need_mass {
         full_mass_storage_part(ctx)?;
     } else if st.done("lk1st").is_none() && st.done("phase2").is_none() {
@@ -2331,7 +2391,7 @@ pub fn act_clean(ctx: &mut Ctx) -> Result<()> {
     need_mode(ctx, "clean")?;
     intro(ctx, "clean", &[]);
     need_tools(ctx)?;
-    resolve_files(ctx)?;
+    resolve_files(ctx, true)?;
     android::install_rom(ctx, true, Some(confirm_clean), false)
 }
 
@@ -2340,7 +2400,7 @@ pub fn act_update(ctx: &mut Ctx) -> Result<()> {
     need_mode(ctx, "update")?;
     intro(ctx, "update", &[]);
     need_tools(ctx)?;
-    resolve_files(ctx)?;
+    resolve_files(ctx, false)?;
     android::install_rom(ctx, false, Some(android::check_update_target), false)
 }
 

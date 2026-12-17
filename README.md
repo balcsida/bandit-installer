@@ -65,9 +65,9 @@ of three modes and the installer goes through the steps in order.
 
 | Mode | Phone before | What happens | Data |
 |---|---|---|---|
-| **Full** | Windows 10 Mobile (or 8.1), **already unlocked and in mass storage mode** (the preparation, done with WPinternals outside the installer; checked first) | backup, firmware from Windows, BootShim + lk1st on EFIESP, lk1st check, **Android partitions (Windows erased)**, TWRP in RAM, format data, ROM | **Windows and all its data erased** (after a backup on the PC) |
-| **Clean** | lk1st and the Android partitions already in place | TWRP in RAM, format data, wipe cache and Dalvik, ROM | all Android data erased, internal storage included |
-| **Update** | this ROM already installed | TWRP in RAM, ROM | kept |
+| **Full** | Windows 10 Mobile (or 8.1), **already unlocked and in mass storage mode** (the preparation, done with WPinternals outside the installer; checked first) | backup, firmware from Windows, BootShim + lk1st on EFIESP, lk1st check, **Android partitions (Windows erased)**, TWRP in RAM, format data, ROM, Google apps (optional) | **Windows and all its data erased** (after a backup on the PC) |
+| **Clean** | lk1st and the Android partitions already in place | TWRP in RAM, format data, wipe cache and Dalvik, ROM, Google apps (optional) | all Android data erased, internal storage included |
+| **Update** | this ROM already installed | TWRP in RAM, ROM; the Google apps already on the phone stay | kept |
 
 ### Full, step by step
 
@@ -87,8 +87,9 @@ of three modes and the installer goes through the steps in order.
    addresses and Wi-Fi calibration from DPP go to `persist`.
 6. **ROM**: TWRP is started again (so it sees the new partitions), `twrp format data`, `wipe cache`,
    `wipe dalvik`, then `adb sideload` of the ROM zip. The TWRP log must say
-   `script succeeded: result was [1.000000]`, the boot partition must match `boot.img` of the zip, then
-   the phone restarts into Android.
+   `script succeeded: result was [1.000000]`, the boot partition must match `boot.img` of the zip.
+7. **Google apps**, when you asked for them: a second `adb sideload`, of the package
+   ([Google apps](#google-apps-optional)). Then the phone restarts into Android.
 
 Every step is saved in `work/state.json`: run **Full** again and it continues where it stopped
 (also after phase 2 was interrupted: with the Android table already written it formats and provisions
@@ -121,7 +122,35 @@ boot manager and the same Spec B partition set: BCD entry, phase 2 table, provis
 5. **Clean**: you type `ERASE`, then `twrp format data`, `wipe cache`, `wipe dalvik`.
    **Update**: the installed system is read from the system partition; if it is not LineageOS 18.1
    for this phone you must type `UPDATE` to go on (otherwise use Clean).
-6. `adb sideload` of the ROM, TWRP log check, boot partition check, restart.
+6. `adb sideload` of the ROM, TWRP log check, boot partition check.
+7. Google apps ([below](#google-apps-optional)), then the restart.
+
+### Google apps (optional)
+
+The ROM is LineageOS alone. Play Store and Google Play services come from a separate package, which has
+to be written right after the ROM and **before Android starts for the first time**; the installer does
+it in the same run.
+
+- **Full** and **Clean** ask, before anything touches the phone: download and install
+  [MindTheGapps 11.0.0 for arm](https://github.com/MindTheGapps/11.0.0-arm/releases/tag/MindTheGapps-11.0.0-arm-20230922_081034)
+  (about 185 MB, pinned in `checksums.sha256`, kept in `gapps/`), install a zip you put in `gapps/`, or go
+  on without Google apps. `--gapps <zip>` and `--no-gapps` answer in advance.
+- A package is refused before the phone is touched when it says it is not for Android 11 (SDK 30) or not
+  for 32-bit ARM (`build.prop` of MindTheGapps, `g.prop` of Open GApps, or `arm64`/`x86` in its name).
+  A package the installer does not pin is checked against the `SHA256SUMS` next to it; without one, its
+  SHA-256 is shown with a warning.
+- After the ROM is installed and checked, the installer gives the package's own installer what it looks
+  for (`/dev/block/bootdevice`, a link in TWRP's RAM), reads the free space of the system partition and,
+  if the package does not fit, grows the ROM's file system to the whole 3 GiB partition (`e2fsck`,
+  `resize2fs`, never on a mounted file system). Then `adb sideload` of the package; the TWRP log must say
+  `Updater process ended with RC=0`, and it is kept as `recovery-gapps.log`.
+- If that step fails the ROM is installed and the phone **stays in TWRP**, not restarted: adding Google
+  apps after the first start means formatting data again. Run the mode again with another package, or
+  without.
+- **Update** does not ask. Google apps on the phone are carried over by the ROM (`addon.d`), and the
+  installer checks that they are still on the system partition before it restarts the phone. With a zip
+  in `gapps/` (or `--gapps`) it writes them again after the ROM instead. On a phone that has none, a
+  package is installed only after a yes to a question that says why Clean is the better way.
 
 ## Files you need
 
@@ -130,6 +159,7 @@ boot manager and the same Spec B partition set: BCD entry, phase 2 table, provis
 | The installer | anywhere with a few GB free | [releases](https://github.com/lumia-msm8974/bandit-installer/releases): `bandit-installer-<version>-windows.zip`, `-linux.tar.gz` or `-macos.tar.gz` |
 | ROM: `lineage-18.1-YYYYMMDD-UNOFFICIAL-<codename>.zip` **and** `SHA256SUMS` | `rom/` in the installer folder | Lumia 1520: [android_device_nokia_bandit releases](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases); Lumia 930: [android_device_nokia_martini releases](https://github.com/lumia-msm8974/android_device_nokia_martini/releases) |
 | TWRP: `twrp-3.7.0_9-2-bandit.img` (1520), `twrp-3.7.0_9-2-martini.img` (930) | `twrp/` in the installer folder (downloaded by the installer if missing) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212); Lumia 930: [release `twrp-martini-20261212`](https://github.com/lumia-msm8974/android_device_nokia_martini/releases/tag/twrp-martini-20261212) |
+| Google apps (optional): `MindTheGapps-11.0.0-arm-20230922_081034.zip`, or another package for Android 11 and 32-bit ARM | `gapps/` in the installer folder (downloaded by the installer when you ask for it) | [MindTheGapps 11.0.0 arm](https://github.com/MindTheGapps/11.0.0-arm/releases/tag/MindTheGapps-11.0.0-arm-20230922_081034) |
 | Platform Tools (`adb`, `fastboot`) | `tools/` (downloaded by the installer if missing or too old) | Google |
 
 The ROM zip is checked against `SHA256SUMS` next to it (or `--rom-sha256`); the TWRP image against
@@ -176,6 +206,8 @@ bandit-installer.exe      :: Windows (asks for administrator rights); installer.
 | `--mode full\|clean\|update` | start that mode without the menu |
 | `--rom <zip>` | ROM zip (default: the `lineage-18.1-*-<codename>.zip` in `rom/`) |
 | `--rom-sha256 <hash>` | expected SHA-256 of the ROM (default: `SHA256SUMS` next to the zip) |
+| `--gapps <zip>` | Google apps package to install after the ROM (default: Full and Clean ask; Update takes the zip in `gapps/`) |
+| `--no-gapps` | install without Google apps and do not ask about them (for scripts: `--mode clean --no-gapps`) |
 | `--twrp <img>` | TWRP image (default: the phone's one in `twrp/`); it must be listed in `checksums.sha256` with the phone's codename in its name |
 | `--phase2-recovery <img>` | advanced: recovery for phase 2 instead of TWRP (it needs adb root, `dd`, `mke2fs`, `blockdev`) |
 | `--serial <serial>` | use only this phone when more than one device is on adb/fastboot (also `ANDROID_SERIAL`) |
@@ -190,7 +222,7 @@ bandit-installer.exe      :: Windows (asks for administrator rights); installer.
 Examples: `./installer.sh --text --mode update`, `installer.bat --mode clean --lang it`.
 `--no-browser` and `--port` of the versions with a web page are accepted and ignored.
 
-The installer looks for `payload/`, `rom/`, `twrp/` and `tools/` in its own folder (or in the folder
+The installer looks for `payload/`, `rom/`, `twrp/`, `gapps/` and `tools/` in its own folder (or in the folder
 `BANDIT_ROOT` names). Closing the window ends the installer; a task that is running is asked to stop
 first, as with the **Stop** button.
 
@@ -202,7 +234,8 @@ copies), `private/` (firmware), `logs/` (session logs, TWRP `recovery.log` of ev
 ## Updating later
 
 Put the new `lineage-18.1-…-<codename>.zip` and its `SHA256SUMS` in `rom/` (remove the old zip), enable
-USB debugging in Android (Settings → System → Developer options) and run **Update**. Data is kept.
+USB debugging in Android (Settings → System → Developer options) and run **Update**. Data is kept, and so
+are the Google apps ([Google apps](#google-apps-optional)).
 
 ## Safety
 
@@ -215,6 +248,9 @@ USB debugging in Android (Settings → System → Developer options) and run **U
   over another system), `WRITE`, `RESTORE`.
 - The ROM and TWRP are checked with SHA-256 before the phone is touched. TWRP is only started in RAM,
   never flashed. TWRP's MTP is never used.
+- The Google apps package the installer downloads is pinned with its SHA-256 too. The package is written
+  only after the ROM is installed and its boot partition checked, and the phone is not restarted when the
+  package fails.
 - The new partition table is computed on the PC, checked with an independent parser before and after
   writing, and every partition outside Data, MainOS and MMOS stays byte for byte as it was.
 - The BCD is never copied from another phone: the new entry takes the EFIESP device element from an
@@ -241,6 +277,11 @@ USB debugging in Android (Settings → System → Developer options) and run **U
   plus `dd`, `mke2fs` and `blockdev`: this combination ran on a real Lumia 930 (2026-11-13). If TWRP lacks a tool, the installer stops before writing anything; `--phase2-recovery` then
   takes the ROM's recovery image.
 - The Windows-specific parts (disk and USB detection) have been run on Windows only by testers so far.
+- **Google apps: not yet run on a phone.** The step was tried on the simulated phone only. Not known yet
+  from a real phone: whether MindTheGapps' installer finds the system partition in this TWRP without the
+  `/dev/block/bootdevice` link, how much room the ROM's file system leaves, and whether the ROM's
+  `addon.d` carries the Google apps over in an Update (the installer checks that last one on every Update,
+  and stops before the restart if they are gone).
 
 ## Getting out of a boot loop
 
@@ -294,6 +335,7 @@ phone.**
 | BCD writer (built in, `regfw.rs`) | a port of the pure Python writer of 0.3.x, which wrote the same keys and values as hivex on a real 1520 BCD for every plan; the port writes the same bytes as the Python one on the test hives; **not yet used on a phone** |
 | Windows disk/USB detection | run by testers on Windows with the Python installer; the port's Windows mass storage path has only been compiled and read, not run on a phone |
 | Windows and Linux windows | every page, every kind of question, Stop and both languages tried on Windows 10 and on Linux (GTK 4.14) with the simulated phone |
+| Google apps (MindTheGapps after the ROM) | new: on the simulated phone only (`tests/flows.rs`), with a made-up package; the real package was downloaded and read (SHA-256, `build.prop`, what its installer needs), **never installed on a phone** |
 | macOS | new: built for Apple silicon and Intel and tested by the CI workflow on a Mac runner. A disk image attached as a disk stands for the phone (`tests/macos.rs`), and a script goes through the SwiftUI window in the place of a person (`tests/window/`), also as root and with the packaged program; **not yet run with a phone**, and nobody has used the window by hand yet |
 
 ## Tests
@@ -313,7 +355,8 @@ packages.
   Android4Lumia950 `partition.sh`, on the 1520 table and on the GPT of a real 930;
 - `tests/flows.rs` runs the three modes in `--text` mode against a fake phone (`tests/fake/fakephone.rs`,
   built as a program and copied as `adb` and `fastboot`) whose eMMC is a sparse disk image with the
-  1520's partition table;
+  1520's partition table; the same file covers the Google apps: the question, the package checks, the
+  second sideload, a package that fails, a file system that has to grow, and the three cases of an Update;
 - `tests/phone.rs` checks the detection of outdated tools and the binary reads through adb;
 - `tests/mass.rs` runs the mass storage tasks (backup, firmware, boot chain, EFIESP restore) with
   `--test` on a disk image (`LUMIA_TEST_DISK`, read and written with mtools, no root): model checks,
@@ -347,8 +390,9 @@ installer.sh, installer.bat   launchers: run the program, or build it first in a
 scripts/build-release.sh      the release package for the system it runs on
 .github/workflows/            ci.yml: tests and packages on every push; release.yml: a draft release for a
                               version tag; build.yml: what both run, on Linux, Windows and macOS
-checksums.sha256   pinned TWRP image(s)
+checksums.sha256   pinned TWRP image(s) and the Google apps package the installer downloads
 rom/, twrp/        where the ROM zip (+ SHA256SUMS) and the TWRP image go
+gapps/             where a Google apps package goes (optional)
 src/
   main.rs      the program: calls app.rs
   app.rs       arguments, privileges, text interface
@@ -358,7 +402,7 @@ src/
   gui/         the window: mod.rs (what it shows and does), win32.rs (Windows), gtk.rs (Linux),
                swiftui.rs and remote.rs (macOS: everything goes to the Swift code as JSON)
   steps.rs     the tasks and the three modes
-  android.rs   ROM and TWRP checks, lk1st fastboot, TWRP over adb, wipe, sideload
+  android.rs   ROM, TWRP and Google apps checks, lk1st fastboot, TWRP over adb, wipe, sideload
   phase2.rs    Android partitions: provisioning backup, GPT, format, provisioning
   layout.rs    the Android partition table (as partition.sh leaves it) and its check
   fat.rs       FAT12/16 reader and formatter (DPP, EFIESP, aboot, modem)
@@ -396,6 +440,8 @@ with a hyphen (`v0.3.6-test1`) makes a pre-release.
   `elf-loader-pre3` (ARM32), the UEFI application that loads lk1st. Included unmodified.
 - **msm8916-mainline**: [lk2nd](https://github.com/msm8916-mainline/lk2nd), base of lk1st; Lumia ports in
   [lumia-msm8974/lk2nd](https://github.com/lumia-msm8974/lk2nd) (branches `bandit` and `martini`).
+- **MindTheGapps**: the [Google apps package](https://github.com/MindTheGapps/11.0.0-arm) the installer
+  offers to download. It is not part of this repository or of the release packages.
 - **Mainline4Lumia** (Dominduchami): [lk2nd `martini-support`](https://github.com/Mainline4Lumia/lk2nd/tree/martini-support),
   the Lumia 930 lk1st device tree and its 0x7CC00000 load address.
 - **KorelisLabs**: [lumia-1520-mainline](https://github.com/KorelisLabs/lumia-1520-mainline): 1520 boot

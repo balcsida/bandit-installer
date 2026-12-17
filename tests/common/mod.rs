@@ -123,16 +123,22 @@ pub fn installer(root: &Path, work: &Path) -> Command {
     cmd
 }
 
-/// A front end that answers yes and counts the questions.
+/// A front end that answers yes and counts the questions. It dismisses a choice unless told what to pick.
 pub struct QuietUi {
     base: UiBase,
+    picked: std::sync::atomic::AtomicUsize,
     pub asked: std::sync::atomic::AtomicU32,
     pub said: std::sync::Mutex<Vec<String>>,
 }
 
 impl QuietUi {
     pub fn new() -> QuietUi {
-        QuietUi { base: UiBase::new(None), asked: Default::default(), said: Default::default() }
+        QuietUi { base: UiBase::new(None), picked: usize::MAX.into(), asked: Default::default(), said: Default::default() }
+    }
+
+    /// The option the next choices get; `usize::MAX` to dismiss them again.
+    pub fn pick(&self, option: usize) {
+        self.picked.store(option, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn asked(&self) -> u32 {
@@ -158,8 +164,8 @@ impl Ui for QuietUi {
         Ok(true)
     }
 
-    fn choose(&self, _title: &str, _body: &str, _options: &[Choice]) -> Result<Option<usize>> {
-        Ok(None)
+    fn choose(&self, _title: &str, _body: &str, options: &[Choice]) -> Result<Option<usize>> {
+        Ok(Some(self.picked.load(std::sync::atomic::Ordering::SeqCst)).filter(|i| *i < options.len()))
     }
 
     fn form(&self, _title: &str, _body: &str, _fields: &[Field], _submit: &str) -> Result<Option<Answers>> {

@@ -73,15 +73,19 @@ impl Device {
         self.codename
     }
 
-    /// `lineage-18.1-*-<codename>.zip`
+    /// `lineage-*-<codename>.zip`
     pub fn rom_glob(&self) -> String {
-        format!("lineage-18.1-*-{}.zip", self.codename)
+        format!("lineage-*-{}.zip", self.codename)
     }
 
-    /// True when a file name is a ROM zip for this phone (`lineage-18.1-…-<codename>.zip`).
+    /// True when a file name is a ROM zip for this phone (`lineage-<version>-…-<codename>.zip`,
+    /// for a version in ROM_VERSIONS).
     pub fn rom_file(&self, name: &str) -> bool {
         let tail = format!("-{}.zip", self.codename);
-        name.starts_with("lineage-18.1-") && name.ends_with(&tail) && name.len() >= "lineage-18.1-".len() + tail.len()
+        ROM_VERSIONS.iter().any(|version| {
+            let head = format!("lineage-{version}-");
+            name.starts_with(&head) && name.ends_with(&tail) && name.len() >= head.len() + tail.len()
+        })
     }
 
     /// The names a ROM zip may ask for in its device check.
@@ -158,6 +162,9 @@ pub static MARTINI: Device = Device {
 pub static DEVICES: [&Device; 2] = [&BANDIT, &MARTINI];
 pub const DEFAULT: &str = "bandit";
 
+/// The LineageOS versions a ROM zip in `rom/` may be of (android::RELEASES says what goes with each).
+pub const ROM_VERSIONS: [&str; 2] = ["18.1", "23.2"];
+
 /// 'rm-1045', 'RM1045', ' RM-1045 ' -> 'RM-1045'.
 pub fn normalize_model(model: &str) -> String {
     let trimmed = model.trim();
@@ -232,6 +239,8 @@ mod tests {
         assert!(BANDIT.rom_file("lineage-18.1-20261101-UNOFFICIAL-bandit.zip"));
         assert!(!BANDIT.rom_file("lineage-18.1-20261101-UNOFFICIAL-martini.zip"));
         assert!(!BANDIT.rom_file("lineage-19.1-x-bandit.zip"));
+        assert!(MARTINI.rom_file("lineage-23.2-20261216-UNOFFICIAL-martini.zip"));
+        assert!(!MARTINI.rom_file("lineage-23.2-martini.zip") && !MARTINI.rom_file("lineage-23.2-20261216-UNOFFICIAL-bandit.zip"));
         assert_eq!(MARTINI.rom_devices(), vec!["martini", "RM-1045", "RM-1087"]);
     }
 

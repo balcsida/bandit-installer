@@ -68,10 +68,10 @@ else
 fi
 
 # the package: the program, the kit, the launcher and the documents.
-# rom/ and twrp/ keep only their README.txt: the ROM and TWRP are downloaded separately
+# rom/, twrp/ and gapps/ keep only their README.txt: the ROM, TWRP and Google apps are downloaded separately
 PACK="$STAGE/$NAME"
 mkdir "$PACK"
-for item in README.md checksums.sha256 docs payload rom twrp; do
+for item in README.md checksums.sha256 docs payload rom twrp gapps; do
     cp -R "$STAGE/src/$item" "$PACK/$item"
 done
 cp "$BUILT" "$PACK/$EXE"

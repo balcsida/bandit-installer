@@ -511,7 +511,10 @@ fn step_text(step: &str) -> (&'static str, &'static str) {
         ),
         _ => (
             "ROM",
-            L!("TWRP in RAM, formattazione dei dati, adb sideload, controllo del log", "TWRP in RAM, format data, adb sideload, log check"),
+            L!(
+                "TWRP in RAM, formattazione dei dati, adb sideload, controllo del log, app Google (facoltative)",
+                "TWRP in RAM, format data, adb sideload, log check, Google apps (optional)"
+            ),
         ),
     }
 }
@@ -526,9 +529,9 @@ fn mode_text(mode: &str) -> [&'static str; 3] {
             ),
             L!(
                 "Backup, firmware da Windows, BootShim + lk1st su EFIESP, verifica di lk1st, partizioni Android (Windows cancellato), \
-                 TWRP in RAM, formattazione dei dati, ROM",
+                 TWRP in RAM, formattazione dei dati, ROM, app Google (facoltative)",
                 "Backup, firmware from Windows, BootShim + lk1st on EFIESP, lk1st check, Android partitions (Windows erased), \
-                 TWRP in RAM, format data, ROM"
+                 TWRP in RAM, format data, ROM, Google apps (optional)"
             ),
             L!(
                 "Windows e tutti i suoi dati cancellati (prima un backup sul PC)",
@@ -537,12 +540,15 @@ fn mode_text(mode: &str) -> [&'static str; 3] {
         ],
         "clean" => [
             L!("lk1st e partizioni Android già presenti", "lk1st and the Android partitions already in place"),
-            L!("TWRP in RAM, formattazione dei dati, ROM", "TWRP in RAM, format data, ROM"),
+            L!(
+                "TWRP in RAM, formattazione dei dati, ROM, app Google (facoltative)",
+                "TWRP in RAM, format data, ROM, Google apps (optional)"
+            ),
             L!("Tutti i dati Android cancellati, memoria interna compresa", "All Android data erased, internal storage included"),
         ],
         _ => [
             L!("Questa ROM già installata", "This ROM already installed"),
-            L!("TWRP in RAM, ROM", "TWRP in RAM, ROM"),
+            L!("TWRP in RAM, ROM; le app Google già sul telefono restano", "TWRP in RAM, ROM; the Google apps already on the phone stay"),
             L!("Conservati", "Kept"),
         ],
     }
@@ -554,7 +560,7 @@ fn short_date(time: &str) -> String {
 }
 
 const CREDITS: &str = "BootShim: imbushuo (boot-shim) · lk2nd/lk1st: msm8916-mainline, port KorelisLabs · WPinternals: René Lergner · TWRP: TeamWin · \
-                       Android4Lumia950: djokcho, EpicLPer, j0sh1x, sonic011gamer · Markynose (lumia930-linux) · Mainline4Lumia · LineageOS";
+                       Android4Lumia950: djokcho, EpicLPer, j0sh1x, sonic011gamer · Markynose (lumia930-linux) · Mainline4Lumia · LineageOS · MindTheGapps";
 
 // ---------------------------------------------------------------------------
 // the window's side

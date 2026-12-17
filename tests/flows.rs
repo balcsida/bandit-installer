@@ -15,7 +15,7 @@ use std::sync::{Arc, LazyLock};
 
 use bandit_installer::core::{Error, Kit, State, Ui};
 use bandit_installer::phone::Phone;
-use bandit_installer::steps::{Ctx, Opts};
+use bandit_installer::steps::{Ctx, Opts, Rom};
 use bandit_installer::testkit::{
     boot_image, fat_tree, noise, PhoneDisk, PhoneSpec, BT_MAC, DISK_SECTORS, LUMIA1520, MODEM_PARTS, WLAN_MACS,
 };
@@ -39,6 +39,13 @@ struct Lab {
     boot: Vec<u8>,
     other_rom: PathBuf,
     nometa_rom: PathBuf,
+    /// A Google apps package for Android 11 on 32-bit ARM, and its SHA-256.
+    gapps: PathBuf,
+    gapps_sha: String,
+    gapps_arm64: PathBuf,
+    gapps_a13: PathBuf,
+    /// An installer folder like `root`, with a package in gapps/ and its SHA256SUMS.
+    root_gapps: PathBuf,
     lk: Vec<u8>,
     windows: PhoneDisk,
     android: PhoneDisk,
@@ -68,6 +75,23 @@ fn make_rom(tmp: &Path, name: &str, devices: Option<&str>, folder: &str) -> Path
     path
 }
 
+/// A Google apps zip as MindTheGapps makes them: build.prop says what it is for, the apps are under system/.
+fn make_gapps(dir: &Path, name: &str, arch: &str, sdk: &str) -> PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    let path = dir.join(name);
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let mut put = |name: &str, data: &[u8]| {
+        z.start_file(name, options).unwrap();
+        z.write_all(data).unwrap();
+    };
+    put("META-INF/com/google/android/update-binary", b"#!/sbin/sh\n");
+    put("build.prop", format!("arch={arch}\nversion={sdk}\nversion_nice=11.0.0\n").as_bytes());
+    put("system/product/priv-app/PrebuiltGmsCore/PrebuiltGmsCore.apk", &noise(&format!("gms {name}"), 4096));
+    z.finish().unwrap();
+    path
+}
+
 static LAB: LazyLock<Lab> = LazyLock::new(|| {
     let tmp = common::lab("flows");
     let root = tmp.join("installer");
@@ -91,6 +115,15 @@ static LAB: LazyLock<Lab> = LazyLock::new(|| {
     // a ROM without OTA metadata
     let nometa_rom = make_rom(&tmp, "lineage-18.1-20261102-UNOFFICIAL-bandit.zip", None, "nometa");
 
+    let gapps = make_gapps(&tmp.join("gapps"), "FakeGapps-11.0.0-arm.zip", "armv7l", "30");
+    let gapps_arm64 = make_gapps(&tmp.join("gapps"), "FakeGapps-11.0.0-other.zip", "aarch64", "30");
+    let gapps_a13 = make_gapps(&tmp.join("gapps"), "FakeGapps-13.0.0-arm.zip", "armv7l", "33");
+    let root_gapps = tmp.join("installer-gapps");
+    common::copy_tree(&root, &root_gapps);
+    std::fs::create_dir_all(root_gapps.join("gapps")).unwrap();
+    std::fs::copy(&gapps, root_gapps.join("gapps/FakeGapps-11.0.0-arm.zip")).unwrap();
+    std::fs::write(root_gapps.join("gapps/SHA256SUMS"), format!("{}  FakeGapps-11.0.0-arm.zip\n", sha(&readb(&gapps)))).unwrap();
+
     let lk = readb(&Path::new(REPO).join("payload/bandit/lk1st/base-0ff/emmc_appsboot.mbn"));
     let windows =
         PhoneDisk::windows(&PhoneSpec { table: LUMIA1520, seed: "flows", model: Some("RM-937"), lk: Some(&lk), bcd: b"not a real hive" });
@@ -113,6 +146,11 @@ static LAB: LazyLock<Lab> = LazyLock::new(|| {
         rom,
         other_rom,
         nometa_rom,
+        gapps_sha: sha(&readb(&gapps)),
+        gapps,
+        gapps_arm64,
+        gapps_a13,
+        root_gapps,
         lk,
         windows,
         android,
@@ -138,6 +176,9 @@ struct Setup<'a> {
     env: &'a [(&'a str, &'a str)],
     args: &'a [&'a str],
     steps: Option<Value>,
+    /// Google apps: "" for --no-gapps, "ask" for neither option, "folder" for the installer folder
+    /// with a package in gapps/, else the zip for --gapps.
+    gapps: &'a str,
 }
 
 fn run_installer(name: &str, mode: &str, setup: Setup) -> Case {
@@ -157,7 +198,13 @@ fn run_installer(name: &str, mode: &str, setup: Setup) -> Case {
         let state = json!({"phones": {lab.guid.as_str(): {"steps": steps}}, "last": lab.guid});
         std::fs::write(work.join("state.json"), state.to_string()).unwrap();
     }
-    let mut cmd = common::installer(&lab.root, &work);
+    let root = if setup.gapps == "folder" { &lab.root_gapps } else { &lab.root };
+    let mut cmd = common::installer(root, &work);
+    match setup.gapps {
+        "" => drop(cmd.arg("--no-gapps")),
+        "ask" | "folder" => {}
+        zip => drop(cmd.args(["--gapps", zip])),
+    }
     cmd.args(["--mode", mode, "--adb"]).arg(&lab.adb).arg("--fastboot").arg(&lab.fastboot);
     if !setup.args.contains(&"--twrp") {
         cmd.arg("--twrp").arg(&lab.twrp);
@@ -179,6 +226,10 @@ fn run_installer(name: &str, mode: &str, setup: Setup) -> Case {
         "FAKE_ORS_DOWN",
         "FAKE_CRLF",
         "FAKE_HAND_SIDELOAD",
+        "FAKE_GAPPS_FAIL",
+        "FAKE_GAPPS_LOST",
+        "FAKE_SYSTEM_FREE",
+        "FAKE_NO_RESIZE",
         "BANDIT_TWRP_WAIT_S",
     ] {
         cmd.env_remove(key);
@@ -213,6 +264,18 @@ impl Case {
         assert!(read_part(&self.disk(), "boot", Some(LAB.boot.len())) == LAB.boot, "the boot partition is not boot.img");
         assert_eq!(self.file("rebooted").split_whitespace().last(), Some("system"));
         assert_eq!(self.file("state"), "off");
+        self
+    }
+
+    /// The ROM, then the Google apps package, then the restart.
+    fn installed_with_gapps(&self) -> &Case {
+        let want = ["sideload", LAB.rom_sha.as_str(), "sideload", LAB.gapps_sha.as_str()];
+        assert_eq!(self.file("installed").split_whitespace().collect::<Vec<_>>(), want, "{}", self.out);
+        assert!(read_part(&self.disk(), "boot", Some(LAB.boot.len())) == LAB.boot, "the boot partition is not boot.img");
+        assert_eq!(self.file("rebooted").split_whitespace().last(), Some("system"));
+        assert_eq!(self.file("state"), "off");
+        assert_eq!(self.steps()["gapps"]["sha256"], LAB.gapps_sha.as_str());
+        assert_eq!(self.file("linked").trim(), "1", "the installer gives the package /dev/block/bootdevice");
         self
     }
 
@@ -563,6 +626,151 @@ fn full_resume_after_table() {
     assert!(read_part(&c.disk(), "modemst1", Some(data.len())) == data);
 }
 
+// ------------------------------------------------------------------ Google apps
+
+const WITH_GAPPS: &str = "sdk=30 lineage=18.1 device=bandit gapps=yes";
+
+fn gapps_zip() -> String {
+    LAB.gapps.to_string_lossy().into_owned()
+}
+
+#[test]
+fn clean_with_gapps() {
+    let c = run_installer("clean-gapps", "clean", Setup { stdin: "ERASE\n", gapps: &gapps_zip(), ..Setup::default() });
+    c.rc(0)
+        .says("Package for Android SDK 30, armv7l")
+        .says("a package the installer does not pin")
+        .says("TWRP confirms the Google apps installation")
+        .says("Google apps are on the system partition")
+        .installed_with_gapps();
+    assert_eq!(c.file("wiped").lines().collect::<Vec<_>>(), ["format data", "wipe cache", "wipe dalvik"]);
+    assert_eq!(c.file("grown"), "", "there is room: the file system is left as the ROM made it");
+    // the TWRP log of each of the two installs is kept
+    let logs = PathBuf::from(c.steps()["rom"]["log"].as_str().unwrap());
+    assert!(readt(&logs.join("recovery.log")).contains("script succeeded"));
+    assert!(readt(&logs.join("recovery-gapps.log")).contains("MindTheGapps installer"));
+}
+
+#[test]
+fn full_with_gapps() {
+    let c = run_installer("full-gapps", "full", Setup { gapps: &gapps_zip(), ..windows_in_lk1st() });
+    c.rc(0).phase2_disk().installed_with_gapps();
+}
+
+#[test]
+fn clean_asks_about_gapps_and_takes_the_zip_of_the_folder() {
+    let c = run_installer("clean-gapps-folder", "clean", Setup { stdin: "1\nERASE\n", gapps: "folder", ..Setup::default() });
+    c.rc(0)
+        .says("Install Google apps?")
+        .says("1. Install FakeGapps-11.0.0-arm.zip")
+        .says("SHA-256 matches (SHA256SUMS)")
+        .installed_with_gapps();
+    assert!(!c.out.contains("Download and install"), "nothing to download: this folder pins no package\n{}", c.out);
+}
+
+#[test]
+fn clean_asks_about_gapps_and_goes_on_without() {
+    let c = run_installer("clean-gapps-none", "clean", Setup { stdin: "2\nERASE\n", gapps: "folder", ..Setup::default() });
+    c.rc(0).says("2. Without Google apps").says("Installing without Google apps.").installed();
+    assert!(c.steps().get("gapps").is_none());
+}
+
+#[test]
+fn clean_gapps_question_dismissed() {
+    run_installer("clean-gapps-cancel", "clean", Setup { stdin: "\n", gapps: "ask", ..Setup::default() })
+        .rc(1)
+        .says("1. Without Google apps")
+        .untouched();
+}
+
+#[test]
+fn gapps_for_another_processor_or_android() {
+    let arm64 = LAB.gapps_arm64.to_string_lossy();
+    run_installer("gapps-arm64", "clean", Setup { stdin: "ERASE\n", gapps: &arm64, ..Setup::default() })
+        .rc(1)
+        .says("is for aarch64: the Lumia 1520 (bandit) is 32-bit ARM")
+        .untouched();
+    let a13 = LAB.gapps_a13.to_string_lossy();
+    run_installer("gapps-a13", "clean", Setup { stdin: "ERASE\n", gapps: &a13, ..Setup::default() })
+        .rc(1)
+        .says("is for Android SDK 33")
+        .untouched();
+    // a zip that does not say what it is for goes on with a warning; a file that is no zip stops
+    let rom = LAB.rom.to_string_lossy();
+    run_installer("gapps-rom", "clean", Setup { stdin: "ERASE\n", gapps: &rom, ..Setup::default() })
+        .rc(0)
+        .says("does not say which Android");
+    let twrp = LAB.twrp.to_string_lossy();
+    run_installer("gapps-nozip", "clean", Setup { stdin: "ERASE\n", gapps: &twrp, ..Setup::default() })
+        .rc(1)
+        .says("is not a valid zip file")
+        .untouched();
+}
+
+#[test]
+fn gapps_install_failed() {
+    let c = run_installer(
+        "clean-gapps-fail",
+        "clean",
+        Setup { stdin: "ERASE\n", gapps: &gapps_zip(), env: &[("FAKE_GAPPS_FAIL", "1")], ..Setup::default() },
+    );
+    c.rc(1).says("Google apps installation failed").says("Not enough space for GApps! Aborting").says("do not start Android");
+    // the ROM is in place and recorded; the phone was not restarted
+    assert_eq!(c.file("state"), "recovery");
+    assert!(c.steps().get("rom").is_some() && c.steps().get("gapps").is_none());
+    assert_eq!(c.file("rebooted").trim(), "bootloader");
+}
+
+#[test]
+fn gapps_file_system_grown_when_the_package_does_not_fit() {
+    let env = [("FAKE_SYSTEM_FREE", "5000")];
+    let c = run_installer("clean-gapps-grow", "clean", Setup { stdin: "ERASE\n", gapps: &gapps_zip(), env: &env, ..Setup::default() });
+    c.rc(0).says("growing its file system to the whole partition").says("System partition: 1.9 GiB free").installed_with_gapps();
+    assert_eq!(c.file("grown").trim(), "1");
+    let calls = c.file("calls.log");
+    let (grow, send) = (calls.find("resize2fs").unwrap(), calls.rfind("adb sideload").unwrap());
+    assert!(calls.find("adb sideload").unwrap() < grow && grow < send, "after the ROM, before the package");
+
+    let env = [("FAKE_SYSTEM_FREE", "5000"), ("FAKE_NO_RESIZE", "1")];
+    let c = run_installer("clean-gapps-tight", "clean", Setup { stdin: "ERASE\n", gapps: &gapps_zip(), env: &env, ..Setup::default() });
+    c.rc(0).says("it may install without some of its apps").installed_with_gapps();
+}
+
+#[test]
+fn update_keeps_the_gapps_of_the_phone() {
+    let c = run_installer("update-gapps-kept", "update", Setup { env: &[("FAKE_INSTALLED", WITH_GAPPS)], ..Setup::default() });
+    c.rc(0).says("the ROM carries them over").says("Google apps are still on the system partition").installed();
+}
+
+#[test]
+fn update_stops_when_the_rom_lost_the_gapps() {
+    let env = [("FAKE_INSTALLED", WITH_GAPPS), ("FAKE_GAPPS_LOST", "1")];
+    let c = run_installer("update-gapps-lost", "update", Setup { env: &env, ..Setup::default() });
+    c.rc(1).says("the ROM did not carry them over").says("do not start Android");
+    assert_eq!(c.file("state"), "recovery");
+}
+
+#[test]
+fn update_installs_the_package_again_over_gapps() {
+    // no question: the phone has Google apps, the package of the folder is written again after the ROM
+    let env = [("FAKE_INSTALLED", WITH_GAPPS), ("FAKE_GAPPS_LOST", "1")];
+    let c = run_installer("update-gapps-again", "update", Setup { gapps: "folder", env: &env, ..Setup::default() });
+    c.rc(0).says("FakeGapps-11.0.0-arm.zip is installed again after the ROM").installed_with_gapps();
+    assert_eq!(c.file("wiped"), "");
+}
+
+#[test]
+fn update_adds_gapps_only_when_told() {
+    let c = run_installer("update-gapps-add", "update", Setup { stdin: "y\n", gapps: "folder", ..Setup::default() });
+    c.rc(0).says("The phone has no Google apps").says("Add Google apps in this update anyway?").installed_with_gapps();
+    let c = run_installer("update-gapps-skip", "update", Setup { stdin: "n\n", gapps: "folder", ..Setup::default() });
+    c.rc(0).says("Updating without Google apps.").installed();
+    // without a package the update asks nothing and says nothing about Google apps
+    let c = run_installer("update-gapps-nothing", "update", Setup { gapps: "ask", ..Setup::default() });
+    c.rc(0).installed();
+    assert!(!c.out.contains("Google apps package") && !c.out.contains("Add Google apps"), "{}", c.out);
+}
+
 // ------------------------------------------------------------------ the twrp folder
 
 thread_local! {
@@ -638,4 +846,94 @@ fn twrp_folder_wrong_file_with_the_expected_name() {
     t.put(devices::BANDIT.twrp_name, &boot_image("twrp-old", 12288));
     assert!(matches!(android::resolve_twrp(&mut t.ctx), Err(Error::Abort(text)) if text.contains("is not the expected file")));
     assert_eq!(t.downloads(), Vec::<String>::new());
+}
+
+// ------------------------------------------------------------------ the gapps folder
+
+fn fake_gapps_download(_ui: &dyn Ui, url: &str, dest: &Path) -> bandit_installer::core::Result<()> {
+    DOWNLOADS.with(|d| d.borrow_mut().push(url.to_string()));
+    std::fs::copy(&LAB.gapps, dest).unwrap();
+    Ok(())
+}
+
+/// An installer folder whose checksums.sha256 pins the package to download with `pin`.
+fn gapps_folder(name: &str, pin: &str) -> TwrpFolder {
+    let mut t = TwrpFolder::new(name);
+    std::fs::write(t.root.join(android::CHECKSUMS), format!("{pin}  {}\n", android::GAPPS_NAME)).unwrap();
+    t.ctx.download = fake_gapps_download;
+    t
+}
+
+#[test]
+fn gapps_folder_package_downloaded_when_asked() {
+    let mut t = gapps_folder("gapps-download", &LAB.gapps_sha);
+    // the question dismissed: nothing is downloaded and the install does not start
+    assert!(matches!(android::resolve_gapps(&mut t.ctx, true), Err(Error::Cancelled)));
+    // the Update mode does not ask, and without a package it has none
+    assert_eq!(android::resolve_gapps(&mut t.ctx, false).unwrap(), None);
+    assert_eq!(t.downloads(), Vec::<String>::new());
+    // 1. download, 2. without
+    t.ui.pick(1);
+    assert_eq!(android::resolve_gapps(&mut t.ctx, true).unwrap(), None);
+    t.ui.pick(0);
+    let gapps = android::resolve_gapps(&mut t.ctx, true).unwrap().unwrap();
+    assert_eq!(t.downloads(), [android::GAPPS_URL]);
+    assert_eq!(gapps.path, t.root.join("gapps").join(android::GAPPS_NAME));
+    assert_eq!((gapps.sha256.as_str(), gapps.need_kb), (LAB.gapps_sha.as_str(), Some(4 + 10240)));
+    assert_eq!(t.ctx.gapps, Some(gapps));
+    assert!(t.ui.said.lock().unwrap().iter().any(|l| l.contains("SHA-256 verified")));
+    // now it is in the folder: 1. install it, 2. without; nothing more to download
+    t.ui.pick(0);
+    assert!(android::resolve_gapps(&mut t.ctx, true).unwrap().is_some());
+    assert_eq!(t.downloads().len(), 1);
+    // --no-gapps: no question at all
+    t.ctx.opts.no_gapps = true;
+    t.ui.pick(usize::MAX);
+    assert_eq!(android::resolve_gapps(&mut t.ctx, true).unwrap(), None);
+    assert_eq!(t.ctx.gapps, None);
+}
+
+#[test]
+fn gapps_folder_damaged_download_refused() {
+    let mut t = gapps_folder("gapps-damaged", &"0".repeat(64));
+    t.ui.pick(0);
+    assert!(matches!(android::resolve_gapps(&mut t.ctx, true), Err(Error::Abort(text)) if text.contains("The download is damaged")));
+    assert_eq!(t.ctx.gapps, None);
+}
+
+/// The ROM zip as resolve_rom leaves it in the context, for a release.
+fn rom_of(release: &android::Release) -> Rom {
+    Rom {
+        path: LAB.rom.clone(),
+        name: format!("lineage-{}-20261216-UNOFFICIAL-bandit.zip", release.lineage),
+        sha256: LAB.rom_sha.clone(),
+        boot_size: 0,
+        boot_sha: String::new(),
+        build: String::new(),
+        sdk: release.sdk.into(),
+    }
+}
+
+#[test]
+fn gapps_folder_follows_the_release_of_the_rom() {
+    // a LineageOS 23.2 zip (Android 16): the package offered is the one for Android 16
+    let a16 = &android::RELEASES[1];
+    let mut t = TwrpFolder::new("gapps-a16");
+    std::fs::write(t.root.join(android::CHECKSUMS), format!("{}  {}\n", LAB.gapps_sha, a16.gapps_name)).unwrap();
+    t.ctx.download = fake_gapps_download;
+    t.ctx.rom = Some(rom_of(a16));
+    // 1. download: what the fake download brings is the Android 11 package, which this ROM does not take
+    t.ui.pick(0);
+    assert!(matches!(android::resolve_gapps(&mut t.ctx, true), Err(Error::Abort(text))
+        if text.contains("is for Android SDK 30: the ROM is LineageOS 23.2 (Android 16, SDK 36)")));
+    assert_eq!(t.downloads(), [a16.gapps_url]);
+    assert!(t.root.join("gapps").join(a16.gapps_name).is_file());
+    // a package for Android 16 goes through
+    let made = make_gapps(&t.root.join("made"), "FakeGapps-16.0.0-arm.zip", "arm", a16.sdk);
+    t.ctx.opts.gapps = Some(made.clone());
+    assert_eq!(android::resolve_gapps(&mut t.ctx, true).unwrap().unwrap().path, made);
+    // and the 18.1 zip refuses that one
+    t.ctx.rom = Some(rom_of(&android::RELEASES[0]));
+    assert!(matches!(android::resolve_gapps(&mut t.ctx, true), Err(Error::Abort(text))
+        if text.contains("is for Android SDK 36: the ROM is LineageOS 18.1 (Android 11, SDK 30)")));
 }

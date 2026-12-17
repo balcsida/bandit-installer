@@ -101,6 +101,7 @@ solo per tornare a Windows (scrittura di un FFU dalla modalità flash,
 | L'installer: `bandit-installer-<versione>-windows.zip`, `bandit-installer-<versione>-linux.tar.gz` oppure `bandit-installer-<versione>-macos.tar.gz` | [release dell'installer](https://github.com/lumia-msm8974/bandit-installer/releases) | una cartella con abbastanza spazio libero |
 | La ROM: `lineage-18.1-AAAAMMGG-UNOFFICIAL-bandit.zip` **e** `SHA256SUMS` | [release di android_device_nokia_bandit](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases) | la cartella `rom` dell'installer |
 | La TWRP: `twrp-3.7.0_9-2-bandit.img` (facoltativa: se manca la scarica l'installer) | [release `twrp-bandit-20261212`](https://github.com/lumia-msm8974/android_device_nokia_bandit/releases/tag/twrp-bandit-20261212) | la cartella `twrp` dell'installer |
+| Le app Google, se le vuoi: `MindTheGapps-11.0.0-arm-20230922_081034.zip` (facoltativo: lo scarica l'installer quando glielo chiedi) | [MindTheGapps 11.0.0 arm](https://github.com/MindTheGapps/11.0.0-arm/releases/tag/MindTheGapps-11.0.0-arm-20230922_081034) | la cartella `gapps` dell'installer |
 
 Su Windows estrai prima tutto lo zip dell'installer (tasto destro → *Estrai tutto*); non avviarlo
 dall'interno dello zip. Tieni **un solo** zip della ROM in `rom` (se ce ne sono di più l'installer
@@ -109,6 +110,25 @@ chiede quale).
 L'installer controlla lo zip della ROM con `SHA256SUMS` e l'immagine della TWRP con il proprio
 `checksums.sha256` **prima di toccare il telefono**: un download danneggiato lo ferma con un messaggio
 chiaro.
+
+### App Google (facoltative)
+
+La ROM è solo LineageOS, senza Play Store e Google Play Services. Arrivano da un pacchetto a parte
+(«GApps»), che va scritto **subito dopo la ROM, prima che Android parta per la prima volta**. Ci pensa
+l'installer:
+
+- **Completa** e **Pulita** chiedono *Installare le app Google?* prima di toccare il telefono. Scegli
+  **Scarica e installa MindTheGapps 11.0.0** (circa 185 MB, resta in `gapps` per la volta dopo), uno zip
+  che hai messo tu in `gapps`, oppure **Senza app Google**.
+- L'**Aggiornamento** non chiede niente: le app Google già sul telefono restano
+  ([sezione 8](#8-aggiornamento)).
+- Per aggiungere le app Google a un telefono configurato senza, usa la **Pulita**: sopra i dati che ci
+  sono già di solito non funzionano.
+
+Un pacchetto diverso da MindTheGapps deve essere per **Android 11** e **ARM a 32 bit** (`arm`, non
+`arm64`: il telefono ha un processore a 32 bit); l'installer rifiuta un pacchetto che dichiara altro.
+MindTheGapps viene controllato con `checksums.sha256`, un altro pacchetto con il `SHA256SUMS` che ha
+accanto, se c'è; se non c'è l'installer mostra il suo SHA-256 e prosegue.
 
 ## 4. Preparare il PC
 
@@ -228,7 +248,8 @@ Metti lo zip della ROM e `SHA256SUMS` in `rom`, avvia l'installer e premi **Iniz
 completa** (oppure `--mode full`). L'installer:
 
 1. propone i Platform Tools se mancano `adb` o `fastboot`, o se sono più vecchi di adb 1.0.39 (la TWRP chiude la shell dei vecchi adb con "uid error: closed");
-2. controlla l'immagine della TWRP (se manca propone di scaricarla) e lo zip della ROM.
+2. controlla l'immagine della TWRP (se manca propone di scaricarla) e lo zip della ROM;
+3. chiede se installare le app Google ([sezione 3](#app-google-facoltative)) e controlla il pacchetto.
 
 ### 6.3 Backup
 
@@ -297,8 +318,15 @@ nella TWRP.
 3. **adb sideload** della ROM. Il trasferimento si ferma intorno al **47%** con `Total xfer: 1.00x`: è
    normale. La TWRP installa mentre riceve, qualche minuto.
 4. L'installer legge il log della TWRP (deve dire `script succeeded: result was [1.000000]`), controlla
-   che la partizione boot corrisponda a `boot.img` dello zip, salva il log in `work/logs/rom-<data>/` e
-   riavvia il telefono.
+   che la partizione boot corrisponda a `boot.img` dello zip e salva il log in `work/logs/rom-<data>/`.
+5. Con le app Google: un secondo **adb sideload**, del pacchetto. Prima l'installer controlla che il
+   pacchetto stia nella partizione system, e se non ci sta estende il file system della ROM a tutta la
+   partizione. Il log della TWRP deve dire che l'installer del pacchetto è finito bene
+   (`recovery-gapps.log`, nella stessa cartella).
+6. Il telefono si riavvia.
+
+Se il passo delle app Google non riesce, la ROM è già installata e il telefono resta nella TWRP. **Non
+avviare Android**: ripeti la stessa modalità, con un altro pacchetto o senza app Google.
 
 Il **primo avvio richiede diversi minuti**: l'animazione di LineageOS resta a lungo sullo schermo.
 Lascia stare il telefono finché non compare la configurazione iniziale.
@@ -318,11 +346,12 @@ dati Android vengono cancellati**, memoria interna compresa.
 2. Collega il telefono: in Android con il **debug USB** attivo (Impostazioni → Sistema → Opzioni
    sviluppatore; autorizza il PC quando il telefono lo chiede), oppure già in lk1st fastboot
    ([sezione 9](#9-portare-il-telefono-in-lk1st-fastboot)).
-3. Avvia **Installazione pulita** (oppure `--mode clean`). L'installer controlla TWRP e ROM, riavvia il
-   telefono in lk1st, avvia la TWRP in RAM e controlla che ci siano le partizioni Android.
+3. Avvia **Installazione pulita** (oppure `--mode clean`). L'installer controlla TWRP e ROM, chiede se
+   installare le app Google ([sezione 3](#app-google-facoltative)), riavvia il telefono in lk1st, avvia
+   la TWRP in RAM e controlla che ci siano le partizioni Android.
 4. Scrivi **CANCELLA**. La TWRP formatta i dati e pulisce cache e Dalvik.
-5. La ROM viene installata con sideload e verificata, il telefono si riavvia. Il primo avvio richiede
-   diversi minuti.
+5. La ROM viene installata con sideload e verificata, poi le app Google se le hai scelte, e il telefono
+   si riavvia. Il primo avvio richiede diversi minuti.
 
 ## 8. Aggiornamento
 
@@ -336,6 +365,13 @@ Per un telefono che ha già questo port di LineageOS 18.1. **I dati restano.**
    bandit ti avvisa: aggiornare un altro sistema senza formattare di solito finisce in un riavvio
    continuo, quindi scrivi **AGGIORNA** solo se sai perché; altrimenti usa la Pulita.
 4. La ROM viene installata con sideload e verificata, il telefono si riavvia.
+
+**Le app Google in un aggiornamento.** La ROM conserva da sola le app Google del telefono, e l'installer
+controlla che ci siano ancora prima di riavviarlo. Se in `gapps` c'è un pacchetto (quello scaricato dalla
+Pulita o dalla Completa è ancora lì) le scrive invece di nuovo dopo la ROM, ed è anche il modo di passare
+a un pacchetto più recente. Se sul telefono non ci sono app Google, un pacchetto in `gapps` viene
+installato solo se rispondi sì a *Aggiungere comunque le app Google in questo aggiornamento?*: sopra i
+dati che ci sono già di solito non funzionano, e la strada è la Pulita.
 
 ## 9. Portare il telefono in lk1st (fastboot)
 
@@ -377,6 +413,9 @@ del provisioning, log) in un posto sicuro.
   un client MTP fa perdere il telefono ad adb nella TWRP. Copia i file con `adb push`/`adb pull`, o
   quando Android è avviato.
 - La TWRP viene solo avviata in RAM; non viene installata sul telefono.
+- Il passo delle app Google è nuovo e **non è ancora stato eseguito su un telefono vero**: la parte
+  dell'installer è stata provata solo sul telefono simulato dei test. Se il pacchetto ci sta lo decide
+  l'installer di MindTheGapps; l'installer ne legge il risultato dal log della TWRP.
 - Il primo avvio richiede diversi minuti, di più dopo Pulita o Completa.
 - La fase 2 con la TWRP è stata eseguita su un Lumia 930 vero (13/11/2026); sul 1520 la stessa sequenza
   è stata eseguita con la recovery della ROM (01/11/2026). Se alla TWRP manca uno strumento l'installer si
@@ -399,6 +438,9 @@ del provisioning, log) in un posto sicuro.
 | macOS: impossibile aprire «bandit-installer», lo sviluppatore non può essere verificato | La cartella ha ancora il marchio di download di macOS: vedi [Preparare il PC](#4-preparare-il-pc), macOS. |
 | La TWRP è sul telefono ma l'installer continua ad aspettare | Chiudi programmi MTP o finestre del file manager sul PC; scollega e ricollega il cavo. |
 | «La TWRP segnala che l'installazione della ROM non è riuscita» | Guarda `work/logs/rom-<data>/recovery.log`; riavvia l'installer. |
+| «La TWRP segnala che l'installazione delle app Google non è riuscita» | L'installer mostra le ultime righe dell'installer del pacchetto; il resto è in `work/logs/rom-<data>/recovery-gapps.log`. La ROM è installata: non avviare Android, ripeti la stessa modalità con un altro pacchetto o senza app Google. |
+| «è per arm64», «è per Android SDK …» (app Google) | Il pacchetto è per un altro tipo di telefono o un altro Android: prendine uno per Android 11 e `arm`, o lascia che l'installer scarichi MindTheGapps. |
+| «le app Google che erano sul telefono non ci sono più» (Aggiornamento) | Questa build della ROM non le ha conservate. Non avviare Android: metti il pacchetto in `gapps`, ripeti l'Aggiornamento e rispondi sì quando chiede se aggiungerle. |
 | Dopo un riavvio col cavo collegato il telefono resta sulla **schermata della batteria** e Android non parte | Scollega il cavo e premi solo il tasto di accensione: parte normalmente. Succedeva a batteria quasi piena, con la TWRP degli installer precedenti alla 0.3.5 e con le ROM precedenti al 4/12/2026: aggiorna entrambi. |
 | Il telefono finisce in **Qualcomm 9008** | Tieni premuti accensione + volume giù per 10 s, poi volume su all'accensione (modalità flash) e chiedi aiuto con i log. |
 | **Due letture diverse** durante il backup | Cavo o porta instabili: cambiali e rifai il backup. |
@@ -455,9 +497,10 @@ avanzati: rimette il BCD e i file originali.
 |---|---|
 | `rom/` | lo zip della ROM e il suo `SHA256SUMS` |
 | `twrp/` | l'immagine della TWRP |
+| `gapps/` | il pacchetto di app Google, se ne vuoi uno (l'installer scarica qui il suo) |
 | `work/backups/` | backup del telefono, di EFIESP e della fase 2 (partizioni di provisioning, GPT prima e dopo) |
 | `work/private/` | firmware estratto da Windows |
-| `work/logs/` | log delle sessioni, log di lk1st, `recovery.log` della TWRP di ogni installazione della ROM |
+| `work/logs/` | log delle sessioni, log di lk1st, `recovery.log` (e `recovery-gapps.log`) della TWRP di ogni installazione della ROM |
 | `work/state.json` | avanzamento, lingua e colore |
 
 Backup e firmware contengono dati personali e file Nokia/Microsoft: **non pubblicarli**.
@@ -466,6 +509,8 @@ Backup e firmware contengono dati personali e file Nokia/Microsoft: **non pubbli
 |---|---|
 | `--mode full\|clean\|update` | avvia quella modalità senza il menu |
 | `--rom <zip>`, `--rom-sha256 <hash>` | zip della ROM e il suo SHA-256 atteso (predefiniti: `rom/` e `SHA256SUMS`) |
+| `--gapps <zip>` | pacchetto di app Google da installare dopo la ROM (predefinito: Completa e Pulita chiedono; l'Aggiornamento prende lo zip in `gapps/`) |
+| `--no-gapps` | senza app Google, e senza domande |
 | `--twrp <img>` | immagine della TWRP; deve essere in `checksums.sha256` |
 | `--phase2-recovery <img>` | avanzata: un'altra recovery per la fase 2 |
 | `--serial <seriale>` | solo questo telefono (anche `ANDROID_SERIAL`) |

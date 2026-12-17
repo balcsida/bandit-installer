@@ -11,7 +11,8 @@
 //!   recovery.log  TWRP's /tmp/recovery.log
 //!   calls.log     every adb/fastboot call
 //!   remote/       files pushed to /tmp; persist/ files written into the mounted persist
-//!   wiped, installed, booted-image, rebooted, formatted   what happened
+//!   wiped, installed, booted-image, rebooted, formatted, linked, grown   what happened
+//!   gapps-on-system, system-free   Google apps on the system partition (1 or 0); KiB free on it
 //! ```
 //!
 //! Switches (environment): FAKE_INSTALLED ("sdk=30 lineage=18.1 device=bandit", "none"),
@@ -19,7 +20,10 @@
 //! (blockdev --rereadpt fails), FAKE_BOOT_BAD (boot partition not written), FAKE_MOUNTED,
 //! FAKE_NO_HEAD (toybox without head), FAKE_ORS_DOWN (TWRP never takes commands),
 //! FAKE_CRLF (exec-out turns LF into CR LF, as older adb builds do on Windows),
-//! FAKE_HAND_SIDELOAD (ADB Sideload started on the phone's screen while the installer waits).
+//! FAKE_HAND_SIDELOAD (ADB Sideload started on the phone's screen while the installer waits),
+//! FAKE_GAPPS_FAIL (the Google apps package stops: no space), FAKE_GAPPS_LOST (the ROM does not carry
+//! the Google apps over), FAKE_SYSTEM_FREE (KiB free on system), FAKE_NO_RESIZE (resize2fs gains nothing).
+//! FAKE_INSTALLED may end with "gapps=yes": Google apps are on the system partition.
 //!
 //! TWRP behaviours copied from the real phone: the `twrp` client prints "Segmentation
 //! fault" and exits 139 after the command; adb sideload stops at 47% with
@@ -438,15 +442,41 @@ fn run_shell(cmd: &str) -> Out {
         }
         let kv: BTreeMap<&str, &str> = inst.split_whitespace().filter_map(|x| x.split_once('=')).collect();
         let get = |key: &str| kv.get(key).copied().unwrap_or("");
+        let gapps = rd("gapps-on-system", if get("gapps") == "yes" { "1" } else { "0" }) == "1";
         return text(
             0,
             format!(
-                "ro.build.version.sdk={}\nro.lineage.build.version={}\nro.lineage.device={}\nbandit-props-done\n",
+                "ro.build.version.sdk={}\nro.lineage.build.version={}\nro.lineage.device={}\n{}bandit-props-done\n",
                 get("sdk"),
                 get("lineage"),
-                get("device")
+                get("device"),
+                if gapps { "bandit-gapps-found\n" } else { "" }
             ),
         );
+    }
+    if cmd.contains("bandit-space-done") {
+        // busybox df: a long device name takes a line of its own
+        let free: u64 = rd("system-free", &env("FAKE_SYSTEM_FREE").unwrap_or_else(|| "1500000".into())).parse().unwrap_or(0);
+        let total = 3023760u64.max(free);
+        let (used, pct) = (total - free, (total - free) * 100 / total);
+        return text(
+            0,
+            format!(
+                "Filesystem           1K-blocks      Used Available Use% Mounted on\n{BYNAME}/system\n\
+                 {total:>30} {used:>9} {free:>9} {pct:>3}% /tmp/bandit-system\nbandit-space-done\n"
+            ),
+        );
+    }
+    if cmd.contains("bandit-grow-done") {
+        append("grown", "1\n");
+        if env("FAKE_NO_RESIZE").is_none() {
+            wr("system-free", "2000000");
+        }
+        return text(0, "The filesystem on the device is now 786432 (4k) blocks long.\nbandit-grow-done\n");
+    }
+    if cmd.contains("bandit-link-done") {
+        append("linked", "1\n");
+        return text(0, "/dev/block/bootdevice/by-name/system\nbandit-link-done\n");
     }
     if cmd.contains("bandit-data-checked") {
         return text(0, "bandit-data-checked\n");
@@ -574,6 +604,22 @@ fn adb(all: &[String]) -> i32 {
                 out(format!("serving: '{zpath}'  (~{pct}%)    \r").as_bytes());
             }
             out(b"\nTotal xfer: 1.00x\n");
+            if boot_of(zpath).is_err() {
+                // no boot.img: a Google apps package, whose own installer writes to the TWRP screen
+                log_line("MindTheGapps installer");
+                if env("FAKE_GAPPS_FAIL").is_some() {
+                    log_line("Not enough space for GApps! Aborting");
+                    log_line("Updater process ended with ERROR: 1");
+                    log_line("Error installing zip file '/sideload/package.zip'");
+                } else {
+                    wr("gapps-on-system", "1");
+                    log_line("Copying files");
+                    log_line("Done!");
+                    log_line("Updater process ended with RC=0");
+                }
+                wr("state", "recovery");
+                return 0;
+            }
             if env("FAKE_SIDELOAD_FAIL").is_some() {
                 log_line("E1001: Failed to update system image.");
                 log_line("Updater process ended with ERROR: 1");
@@ -584,6 +630,9 @@ fn adb(all: &[String]) -> i32 {
                     dev_write(&format!("{BYNAME}/boot"), 0, &boot).unwrap_or_else(|e| panic!("boot: {e}"));
                 }
                 log_line("Patching system image unconditionally...");
+                if env("FAKE_GAPPS_LOST").is_some() {
+                    wr("gapps-on-system", "0");
+                }
                 log_line("script succeeded: result was [1.000000]");
                 log_line("Updater process ended with RC=0");
                 log_line("Install took 212 second(s).");
